@@ -33,6 +33,9 @@ import {
   ArrowUp,
   MousePointerClick,
   List,
+  Image as ImageIcon,
+  Workflow,
+  BellOff,
 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -125,6 +128,9 @@ const STEP_META: Record<AutomationStepType, StepMeta> = {
   send_buttons: { label: "send_buttons", icon: MousePointerClick, border: "border-l-primary" },
   send_list: { label: "send_list", icon: List, border: "border-l-primary" },
   send_template: { label: "send_template", icon: FileText, border: "border-l-primary" },
+  send_media: { label: "send_media", icon: ImageIcon, border: "border-l-primary" },
+  start_flow: { label: "start_flow", icon: Workflow, border: "border-l-primary" },
+  set_opt_out: { label: "set_opt_out", icon: BellOff, border: "border-l-amber-500" },
   add_tag: { label: "add_tag", icon: Tag, border: "border-l-primary" },
   remove_tag: { label: "remove_tag", icon: TagIcon, border: "border-l-primary" },
   assign_conversation: { label: "assign_conversation", icon: UserCheck, border: "border-l-primary" },
@@ -141,6 +147,9 @@ const ADDABLE_STEPS: AutomationStepType[] = [
   "send_buttons",
   "send_list",
   "send_template",
+  "send_media",
+  "start_flow",
+  "set_opt_out",
   "add_tag",
   "remove_tag",
   "assign_conversation",
@@ -199,7 +208,13 @@ function blankConfig(type: AutomationStepType): Record<string, unknown> {
     case "send_list":
       return toStepConfig(blankListPayload())
     case "send_template":
-      return { template_name: "", language: "en_US" }
+      return { template_name: "", language: "en_US", wait_for_reply: false, header_media_url: "" }
+    case "send_media":
+      return { media_type: "document", media_url: "", caption: "", filename: "" }
+    case "start_flow":
+      return { flow_id: "", supersede: true }
+    case "set_opt_out":
+      return { opted_out: true }
     case "add_tag":
     case "remove_tag":
       return { tag_id: "" }
@@ -1450,12 +1465,114 @@ function StepEditor({
       )
     case "send_template":
       return (
-        <SendTemplateFields
-          templateName={(cfg.template_name as string) ?? ""}
-          language={(cfg.language as string) ?? ""}
-          onChange={(patch) => set(patch)}
-          t={t}
-        />
+        <>
+          <SendTemplateFields
+            templateName={(cfg.template_name as string) ?? ""}
+            language={(cfg.language as string) ?? ""}
+            onChange={(patch) => set(patch)}
+            t={t}
+          />
+          <FieldBlock label="Header Media URL (optional — brochure PDF / project image)">
+            <Input
+              value={(cfg.header_media_url as string) ?? ""}
+              onChange={(e) => set({ header_media_url: e.target.value })}
+              placeholder="https://... or {{vars.project_brochure_url}}"
+              className="bg-muted text-foreground"
+            />
+          </FieldBlock>
+          <label className="mt-2 flex cursor-pointer items-start gap-2.5 rounded-md border border-border bg-muted/40 p-2.5 text-xs">
+            <input
+              type="checkbox"
+              checked={cfg.wait_for_reply === true}
+              onChange={(e) => set({ wait_for_reply: e.target.checked })}
+              className="mt-0.5"
+            />
+            <span className="flex flex-col">
+              <span className="font-medium text-foreground">
+                Wait for customer reply before running next steps
+              </span>
+              <span className="text-muted-foreground">
+                Pauses this automation after sending the template until the customer replies (quick-reply tap or text).
+              </span>
+            </span>
+          </label>
+        </>
+      )
+    case "send_media":
+      return (
+        <>
+          <FieldBlock label="Media Type">
+            <select
+              value={(cfg.media_type as string) ?? "document"}
+              onChange={(e) => set({ media_type: e.target.value })}
+              className="w-full rounded-md border border-border bg-muted px-2 py-1.5 text-sm text-foreground"
+            >
+              <option value="document">Document (PDF Brochure)</option>
+              <option value="image">Image</option>
+              <option value="video">Video</option>
+            </select>
+          </FieldBlock>
+          <FieldBlock label="Media URL">
+            <Input
+              value={(cfg.media_url as string) ?? ""}
+              onChange={(e) => set({ media_url: e.target.value })}
+              placeholder="https://... (PDF / image / video URL)"
+              className="bg-muted text-foreground"
+            />
+          </FieldBlock>
+          <FieldBlock label="Caption (optional)">
+            <Input
+              value={(cfg.caption as string) ?? ""}
+              onChange={(e) => set({ caption: e.target.value })}
+              placeholder="Here is your project brochure"
+              className="bg-muted text-foreground"
+            />
+          </FieldBlock>
+          {cfg.media_type === "document" && (
+            <FieldBlock label="Filename (optional)">
+              <Input
+                value={(cfg.filename as string) ?? ""}
+                onChange={(e) => set({ filename: e.target.value })}
+                placeholder="Brochure.pdf"
+                className="bg-muted text-foreground"
+              />
+            </FieldBlock>
+          )}
+        </>
+      )
+    case "start_flow":
+      return (
+        <>
+          <FieldBlock label="Flow ID (active Flow to start)">
+            <Input
+              value={(cfg.flow_id as string) ?? ""}
+              onChange={(e) => set({ flow_id: e.target.value })}
+              placeholder="Paste Flow UUID from /flows"
+              className="bg-muted text-foreground font-mono text-xs"
+            />
+          </FieldBlock>
+          <label className="mt-1 flex cursor-pointer items-center gap-2 text-xs text-foreground">
+            <input
+              type="checkbox"
+              checked={cfg.supersede !== false}
+              onChange={(e) => set({ supersede: e.target.checked })}
+            />
+            Replace any active Flow run for this contact
+          </label>
+        </>
+      )
+    case "set_opt_out":
+      return (
+        <FieldBlock label="Marketing Opt-Out Status">
+          <select
+            value={cfg.opted_out === false ? "false" : "true"}
+            onChange={(e) => set({ opted_out: e.target.value === "true" })}
+            className="w-full rounded-md border border-border bg-muted px-2 py-1.5 text-sm text-foreground"
+          >
+            <option value="true">Opt Out (exclude from Marketing broadcasts)</option>
+            <option value="false">Opt Back In</option>
+          </select>
+        </FieldBlock>
       )
     case "add_tag":
     case "remove_tag":
@@ -1625,8 +1742,18 @@ function previewFor(
         ? t("preview.withWaitForReply", { preview })
         : preview
     }
-    case "send_template":
-      return (step.step_config.template_name as string) || t("preview.pickTemplate")
+    case "send_template": {
+      const name = (step.step_config.template_name as string) || t("preview.pickTemplate")
+      return step.step_config.wait_for_reply
+        ? t("preview.withWaitForReply", { preview: name })
+        : name
+    }
+    case "send_media":
+      return `${String(step.step_config.media_type ?? "media")}: ${(step.step_config.media_url as string) || "No URL"}`
+    case "start_flow":
+      return (step.step_config.flow_id as string) ? `Flow ${String(step.step_config.flow_id).slice(0, 8)}…` : "Select Flow"
+    case "set_opt_out":
+      return step.step_config.opted_out === false ? "Marketing Opt-In" : "Marketing Opt-Out"
     case "wait": {
       const unit = (step.step_config.unit as string | undefined) ?? ""
       const unitLabel =

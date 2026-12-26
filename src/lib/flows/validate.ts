@@ -25,7 +25,11 @@
 
 import { INTERACTIVE_LIMITS } from "@/lib/whatsapp/meta-api";
 import { getT } from "@/lib/i18n/translate";
-import { AUTO_ADVANCING_NODE_TYPES, MAX_AUTO_ADVANCING_CHAIN } from "./types";
+import {
+  AUTO_ADVANCING_NODE_TYPES,
+  MAX_AUTO_ADVANCING_CHAIN,
+  type FlowTriggerType,
+} from "./types";
 
 const t = getT("Validation.flows");
 
@@ -41,7 +45,7 @@ export interface ValidationIssue {
 
 interface FlowInput {
   name: string;
-  trigger_type: "keyword" | "first_inbound_message" | "manual";
+  trigger_type: FlowTriggerType;
   trigger_config: Record<string, unknown>;
   entry_node_id: string | null;
 }
@@ -282,6 +286,41 @@ function validateTrigger(
           message: t("blankKeywords", { count: blanks }),
         });
       }
+    }
+  } else if (trigger_type === "template_reply") {
+    const names = Array.isArray(trigger_config.template_names)
+      ? (trigger_config.template_names as unknown[]).filter(
+          (v): v is string => typeof v === "string" && v.trim().length > 0,
+        )
+      : [];
+    if (names.length === 0) {
+      issues.push({
+        severity: "error",
+        scope: "trigger",
+        field: "trigger_config.template_names",
+        message: "At least one template name is required for a Template Reply trigger.",
+      });
+    }
+  } else if (trigger_type === "ad_referral") {
+    const matchAny = trigger_config.match_any === true;
+    const adIds = Array.isArray(trigger_config.ad_ids)
+      ? (trigger_config.ad_ids as unknown[]).filter(
+          (v): v is string => typeof v === "string" && v.trim().length > 0,
+        )
+      : [];
+    const headlines = Array.isArray(trigger_config.headline_contains)
+      ? (trigger_config.headline_contains as unknown[]).filter(
+          (v): v is string => typeof v === "string" && v.trim().length > 0,
+        )
+      : [];
+    if (!matchAny && adIds.length === 0 && headlines.length === 0) {
+      issues.push({
+        severity: "error",
+        scope: "trigger",
+        field: "trigger_config.ad_ids",
+        message:
+          "Add at least one Meta Ad ID, a headline keyword, or enable Match Any Ad Referral.",
+      });
     }
   }
   // first_inbound_message / manual have no config; nothing to validate.

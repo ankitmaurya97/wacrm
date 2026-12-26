@@ -214,10 +214,38 @@ export interface KeywordTriggerConfig {
 // the no-empty-object-type lint rule.
 export type FirstInboundTriggerConfig = Record<string, never>;
 
+export type FlowTriggerType =
+  | "keyword"
+  | "first_inbound_message"
+  | "manual"
+  | "template_reply"
+  | "ad_referral";
+
+export interface TemplateReplyTriggerConfig {
+  /** Approved Meta template names whose replies trigger this flow. */
+  template_names: string[];
+  /**
+   * Optional quick-reply button payloads or visible titles to narrow
+   * matching (case-insensitive). Empty / omitted = any reply to the template.
+   */
+  button_payloads?: string[];
+}
+
+export interface AdReferralTriggerConfig {
+  /** Exact Meta Ad source_id values (from Click-to-WhatsApp referral). */
+  ad_ids?: string[];
+  /** Case-insensitive substrings matched against referral headline or body. */
+  headline_contains?: string[];
+  /** When true, matches any Click-to-WhatsApp ad referral. */
+  match_any?: boolean;
+}
+
 export type FlowTriggerConfig =
   | { trigger_type: "keyword"; config: KeywordTriggerConfig }
   | { trigger_type: "first_inbound_message"; config: FirstInboundTriggerConfig }
-  | { trigger_type: "manual"; config: Record<string, never> };
+  | { trigger_type: "manual"; config: Record<string, never> }
+  | { trigger_type: "template_reply"; config: TemplateReplyTriggerConfig }
+  | { trigger_type: "ad_referral"; config: AdReferralTriggerConfig };
 
 // ============================================================
 // DB-row shapes (read by the engine via supabaseAdmin)
@@ -234,8 +262,18 @@ export interface FlowRow {
   name: string;
   description: string | null;
   status: "draft" | "active" | "archived";
-  trigger_type: "keyword" | "first_inbound_message" | "manual";
-  trigger_config: KeywordTriggerConfig | FirstInboundTriggerConfig | Record<string, unknown>;
+  trigger_type: FlowTriggerType;
+  trigger_config:
+    | KeywordTriggerConfig
+    | FirstInboundTriggerConfig
+    | TemplateReplyTriggerConfig
+    | AdReferralTriggerConfig
+    | Record<string, unknown>;
+  /** When true (default), an explicit project entry (template_reply / ad_referral)
+   *  cancels an older active run for this contact so the buyer switches cleanly. */
+  supersede_active_run?: boolean;
+  /** Optional link to a `projects` catalog entry (migration 077). */
+  project_id?: string | null;
   entry_node_id: string | null;
   fallback_policy: FlowFallbackPolicy;
   execution_count: number;
@@ -333,6 +371,25 @@ export type ParsedInbound =
       meta_message_id: string;
     };
 
+export interface InboundTemplateContext {
+  /** Approved template name of the outbound message the customer replied to. */
+  template_name?: string | null;
+  /** Broadcast id if the parent template came from a broadcast. */
+  broadcast_id?: string | null;
+  /** Optional explicit follow-up flow configured on the broadcast (migration 075). */
+  follow_up_flow_id?: string | null;
+  /** Quick-reply button payload or text tapped by the customer, if any. */
+  button_payload?: string | null;
+}
+
+export interface InboundReferralContext {
+  source_id?: string | null;
+  source_url?: string | null;
+  source_type?: string | null;
+  headline?: string | null;
+  body?: string | null;
+}
+
 export interface DispatchInboundInput {
   /** Account tenancy key. Drives the lookup of active flows and the
    *  idempotency check for previously-seen inbound message_ids. */
@@ -343,6 +400,10 @@ export interface DispatchInboundInput {
   contactId: string;
   conversationId: string;
   message: ParsedInbound;
+  /** Resolved parent template / broadcast metadata when the customer replied to a template. */
+  templateContext?: InboundTemplateContext | null;
+  /** Click-to-WhatsApp Ad referral metadata when the customer entered from a Meta Ad. */
+  referralContext?: InboundReferralContext | null;
 }
 
 export interface DispatchInboundResult {

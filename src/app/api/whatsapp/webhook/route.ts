@@ -26,6 +26,10 @@ import { isSignedByAccountApp } from '@/lib/whatsapp/app-binding'
 import { readCappedBody } from '@/lib/whatsapp/webhook-body'
 import { resumeAwaitingReply, runAutomationsForTrigger } from '@/lib/automations/engine'
 import { dispatchInboundToFlows } from '@/lib/flows/engine'
+import type {
+  InboundReferralContext,
+  InboundTemplateContext,
+} from '@/lib/flows/types'
 import { dispatchInboundToAiReply } from '@/lib/ai/auto-reply'
 import { dispatchWebhookEvent } from '@/lib/webhooks/deliver'
 import {
@@ -852,6 +856,17 @@ async function processMessage(
   // no active flows take the runner's early-exit "no_match" path
   // basically for free (one indexed SELECT for the active run).
   // ============================================================
+  // Resolve parent template / broadcast follow-up context (for `template_reply`
+  // Flow triggers and broadcast follow-up flows) + CTWA Ad referral context.
+  const templateContext = await resolveInboundTemplateContext({
+    accountId,
+    conversationId: conversation.id,
+    contextMetaId: message.context?.id ?? null,
+    isTemplateButtonTap: message.type === 'button',
+    buttonPayload: message.button?.payload ?? message.button?.text ?? interactiveReplyId ?? null,
+  })
+  const referralContext = extractInboundReferralContext(message.referral)
+
   const flowResult = await dispatchInboundToFlows({
     accountId,
     userId: configOwnerUserId,
@@ -871,6 +886,8 @@ async function processMessage(
             meta_message_id: message.id,
           },
     isFirstInboundMessage,
+    templateContext,
+    referralContext,
   })
   const flowConsumed = flowResult.consumed
 
@@ -1483,4 +1500,115 @@ async function findOrCreateConversation(
   }
 
   return { conversation: newConv, created: true }
+}
+
+function extractInboundReferralContext(
+  referral: unknown
+): InboundReferralContext | null {
+  if (!referral || typeof referral !== 'object' || Array.isArray(referral)) {
+    return null
+  }
+  const r = referral as Record<string, unknown>
+  const str = (v: unknown) =>
+    typeof v === 'string' && v.trim() ? v.trim() : null
+  const ctx: InboundReferralContext = {
+    source_id: str(r.source_id),
+    source_url: str(r.source_url),
+    source_type: str(r.source_type),
+    headline: str(r.headline),
+    body: str(r.body),
+  }
+  if (!ctx.source_id && !ctx.source_url && !ctx.headline && !ctx.body) {
+    return null
+  }
+  return ctx
+}
+
+async function resolveInboundTemplateContext(args: {
+  accountId: string
+  conversationId: string
+  contextMetaId: string | null
+  isTemplateButtonTap: boolean
+  buttonPayload: string | null
+}): Promise<InboundTemplateContext | null> {
+  try {
+    const db = supabaseAdmin()
+    let templateName: string | null = null
+    let parentWaMessageId: string | null = args.contextMetaId
+
+    if (args.contextMetaId) {
+      const { data: parent } = await db
+        .from('messages')
+        .select('template_name, content_type, message_id')
+        .eq('conversation_id', args.conversationId)
+        .eq('message_id', args.contextMetaId)
+        .maybeSingle()
+      const row = parent as {
+        template_name?: string | null
+        content_type?: string | null
+        message_id?: string | null
+      } | null
+      if (row?.template_name) {
+        templateName = row.template_name
+        parentWaMessageId = row.message_id ?? args.contextMetaId
+      }
+    }
+
+    // Fallback: if the customer tapped a template button or replied without
+    // swipe-quoting, check the most recent outbound template sent in this
+    // conversation within the last 7 days.
+    if (!templateName && (args.isTemplateButtonTap || !args.contextMetaId)) {
+      const sevenDaysAgo = new Date(
+        Date.now() - 7 * 24 * 60 * 60 * 1000
+      ).toISOString()
+      const { data: recent } = await db
+        .from('messages')
+        .select('template_name, message_id')
+        .eq('conversation_id', args.conversationId)
+        .eq('content_type', 'template')
+        .gte('created_at', sevenDaysAgo)
+        .order('created_at', { ascending: false })
+        .limit(1)
+      const latest = Array.isArray(recent)
+        ? (recent[0] as { template_name?: string | null; message_id?: string | null } | undefined)
+        : undefined
+      if (latest?.template_name) {
+        templateName = latest.template_name
+        parentWaMessageId = latest.message_id ?? parentWaMessageId
+      }
+    }
+
+    if (!templateName) return null
+
+    let broadcastId: string | null = null
+    let followUpFlowId: string | null = null
+    if (parentWaMessageId) {
+      const { data: br } = await db
+        .from('broadcast_recipients')
+        .select('broadcast_id')
+        .eq('whatsapp_message_id', parentWaMessageId)
+        .maybeSingle()
+      const bId = (br as { broadcast_id?: string | null } | null)?.broadcast_id ?? null
+      if (bId) {
+        broadcastId = bId
+        const { data: bRow } = await db
+          .from('broadcasts')
+          .select('follow_up_flow_id')
+          .eq('id', bId)
+          .eq('account_id', args.accountId)
+          .maybeSingle()
+        followUpFlowId =
+          (bRow as { follow_up_flow_id?: string | null } | null)?.follow_up_flow_id ?? null
+      }
+    }
+
+    return {
+      template_name: templateName,
+      broadcast_id: broadcastId,
+      follow_up_flow_id: followUpFlowId,
+      button_payload: args.buttonPayload,
+    }
+  } catch {
+    return null
+  }
 }

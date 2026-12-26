@@ -44,6 +44,7 @@ import { addContactTagAndDispatch } from "@/lib/contacts/tag-events";
 import { removeContactTag } from "@/lib/contacts/tag-write";
 import { checkRunTimeout, markRunTimedOut, type RunTimeoutCheck } from "./timeout";
 import {
+  type AdReferralTriggerConfig,
   type CollectInputNodeConfig,
   type ConditionNodeConfig,
   type DispatchInboundInput,
@@ -51,6 +52,8 @@ import {
   type FlowNodeRow,
   type FlowRow,
   type FlowRunRow,
+  type InboundReferralContext,
+  type InboundTemplateContext,
   type ParsedInbound,
   type SendButtonsNodeConfig,
   type SendListNodeConfig,
@@ -59,6 +62,7 @@ import {
   type SetTagNodeConfig,
   type StartNodeConfig,
   type KeywordTriggerConfig,
+  type TemplateReplyTriggerConfig,
   AUTO_ADVANCING_NODE_TYPES,
   MAX_NODES_PER_ADVANCE,
 } from "./types";
@@ -111,6 +115,78 @@ export function matchesKeywordTrigger(
       return true;
     }
   }
+  return false;
+}
+
+/**
+ * Matches an inbound reply to an outbound approved template (via quick-reply
+ * button tap or free-text reply). Template names are matched case-insensitively.
+ * When `button_payloads` is configured, at least one entry must match the
+ * tapped button payload, button title, or message text (case-insensitive).
+ */
+export function matchesTemplateReplyTrigger(
+  ctx: InboundTemplateContext | null | undefined,
+  message: ParsedInbound,
+  cfg: TemplateReplyTriggerConfig,
+): boolean {
+  const parentName = ctx?.template_name?.trim().toLowerCase();
+  if (!parentName || !cfg.template_names?.length) return false;
+  const nameMatched = cfg.template_names.some(
+    (n) => typeof n === "string" && n.trim().toLowerCase() === parentName,
+  );
+  if (!nameMatched) return false;
+
+  const payloads = (cfg.button_payloads ?? [])
+    .map((p) => (typeof p === "string" ? p.trim().toLowerCase() : ""))
+    .filter(Boolean);
+  if (payloads.length === 0) return true;
+
+  const candidates = new Set<string>();
+  if (ctx?.button_payload?.trim()) {
+    candidates.add(ctx.button_payload.trim().toLowerCase());
+  }
+  for (const text of entryTriggerTexts(message)) {
+    candidates.add(text.trim().toLowerCase());
+  }
+  return payloads.some((p) => candidates.has(p));
+}
+
+/**
+ * Matches a Click-to-WhatsApp Ad referral payload against an `ad_referral`
+ * flow trigger config.
+ */
+export function matchesAdReferralTrigger(
+  ctx: InboundReferralContext | null | undefined,
+  cfg: AdReferralTriggerConfig,
+): boolean {
+  if (!ctx) return false;
+  const hasAnySignal = Boolean(
+    ctx.source_id?.trim() || ctx.headline?.trim() || ctx.body?.trim() || ctx.source_url?.trim(),
+  );
+  if (!hasAnySignal) return false;
+  if (cfg.match_any) return true;
+
+  const sourceId = ctx.source_id?.trim();
+  if (sourceId && Array.isArray(cfg.ad_ids) && cfg.ad_ids.length > 0) {
+    if (cfg.ad_ids.some((id) => typeof id === "string" && id.trim() === sourceId)) {
+      return true;
+    }
+  }
+
+  if (Array.isArray(cfg.headline_contains) && cfg.headline_contains.length > 0) {
+    const haystack = `${ctx.headline ?? ""} ${ctx.body ?? ""}`.toLowerCase();
+    if (
+      cfg.headline_contains.some(
+        (needle) =>
+          typeof needle === "string" &&
+          needle.trim().length > 0 &&
+          haystack.includes(needle.trim().toLowerCase()),
+      )
+    ) {
+      return true;
+    }
+  }
+
   return false;
 }
 
@@ -353,15 +429,12 @@ async function findEntryFlow(
   accountId: string,
   message: ParsedInbound,
   isFirstInbound: boolean,
+  options?: {
+    templateContext?: InboundTemplateContext | null;
+    referralContext?: InboundReferralContext | null;
+    explicitProjectOnly?: boolean;
+  },
 ): Promise<FlowRow | null> {
-  // A tap used to be rejected outright here, on the reasoning that
-  // interactive replies are responses to existing prompts. That holds
-  // only while a prompt is outstanding — and this function runs solely
-  // when the contact has NO active run, so there is nothing the tap
-  // could be answering. What it actually blocked was issue #490: an
-  // *automation* sends the buttons, the customer taps one, and the flow
-  // whose keyword matches that button never starts. Retyping the label
-  // by hand worked, which is the tell — same words, different envelope.
   const candidates = entryTriggerTexts(message);
 
   // Pull all active flows for this account. Active set is bounded
@@ -376,6 +449,41 @@ async function findEntryFlow(
   if (error || !flows) return null;
 
   const typed = flows as FlowRow[];
+
+  // 1. Explicit follow-up flow attached to the broadcast that sent the parent template.
+  const followUpId = options?.templateContext?.follow_up_flow_id;
+  if (followUpId) {
+    const explicit = typed.find((f) => f.id === followUpId);
+    if (explicit) return explicit;
+  }
+
+  // 2. Click-to-WhatsApp Ad referral triggers (highest specificity for paid leads).
+  if (options?.referralContext) {
+    for (const flow of typed) {
+      if (flow.trigger_type === "ad_referral") {
+        const cfg = flow.trigger_config as AdReferralTriggerConfig;
+        if (matchesAdReferralTrigger(options.referralContext, cfg)) {
+          return flow;
+        }
+      }
+    }
+  }
+
+  // 3. Template / broadcast reply triggers.
+  if (options?.templateContext?.template_name) {
+    for (const flow of typed) {
+      if (flow.trigger_type === "template_reply") {
+        const cfg = flow.trigger_config as TemplateReplyTriggerConfig;
+        if (matchesTemplateReplyTrigger(options.templateContext, message, cfg)) {
+          return flow;
+        }
+      }
+    }
+  }
+
+  if (options?.explicitProjectOnly) return null;
+
+  // 4. Keyword and first-inbound triggers (original behavior).
   for (const flow of typed) {
     if (flow.trigger_type === "keyword") {
       const cfg = flow.trigger_config as KeywordTriggerConfig;
@@ -383,12 +491,6 @@ async function findEntryFlow(
         return flow;
       }
     } else if (flow.trigger_type === "first_inbound_message" && isFirstInbound) {
-      // Also reachable by a tap now: a broadcast template with a
-      // quick-reply button can genuinely be what prompts a contact's
-      // first-ever inbound. The automations dispatcher has always
-      // treated a tap that way (the webhook pushes
-      // `first_inbound_message` regardless of envelope) — flows were
-      // the inconsistent half.
       return flow;
     }
     // 'manual' triggers do not auto-start from inbound messages.
@@ -1029,6 +1131,38 @@ export async function dispatchInboundToFlows(
         now,
       });
       if (!closure) {
+        // Explicit project-entry switch: if the buyer clicked a different
+        // project's CTWA ad or replied to a different project's broadcast/template,
+        // supersede the stale active run when the target flow allows it.
+        const hasExplicitEntry = Boolean(
+          input.templateContext?.follow_up_flow_id ||
+            input.templateContext?.template_name ||
+            input.referralContext,
+        );
+        if (hasExplicitEntry) {
+          const switchTarget = await findEntryFlow(
+            db,
+            input.accountId,
+            input.message,
+            input.isFirstInboundMessage,
+            {
+              templateContext: input.templateContext,
+              referralContext: input.referralContext,
+              explicitProjectOnly: true,
+            },
+          );
+          if (
+            switchTarget &&
+            switchTarget.id !== activeRun.flow_id &&
+            switchTarget.entry_node_id &&
+            switchTarget.supersede_active_run !== false
+          ) {
+            await endRun(db, activeRun.id, "cancelled", "superseded_by_project_trigger");
+            ownedRunId = null;
+            const targetNodes = await loadAllNodes(db, switchTarget.id);
+            return startNewRun(db, switchTarget, input, targetNodes);
+          }
+        }
         return handleReplyForActiveRun(
           db,
           activeRun,
@@ -1047,6 +1181,10 @@ export async function dispatchInboundToFlows(
       input.accountId,
       input.message,
       input.isFirstInboundMessage,
+      {
+        templateContext: input.templateContext,
+        referralContext: input.referralContext,
+      },
     );
     if (!flow || !flow.entry_node_id) {
       return { consumed: false, outcome: "no_match" };
@@ -1252,12 +1390,60 @@ async function lostReplyRace(
   };
 }
 
+async function loadProjectVars(
+  db: AdminClient,
+  accountId: string,
+  projectId: string | null | undefined,
+): Promise<Record<string, unknown>> {
+  if (!projectId) return {};
+  const { data, error } = await db
+    .from("projects")
+    .select(
+      "id, name, slug, location_name, latitude, longitude, price_range, configurations, rera_id, brochure_url, floor_plan_url",
+    )
+    .eq("id", projectId)
+    .eq("account_id", accountId)
+    .maybeSingle();
+  if (error || !data) return {};
+  const p = data as Record<string, unknown>;
+  return {
+    project_id: p.id,
+    project_name: p.name ?? "",
+    project_slug: p.slug ?? "",
+    project_location: p.location_name ?? "",
+    project_price_range: p.price_range ?? "",
+    project_configurations: p.configurations ?? "",
+    project_rera_id: p.rera_id ?? "",
+    project_brochure_url: p.brochure_url ?? "",
+    project_floor_plan_url: p.floor_plan_url ?? "",
+  };
+}
+
 async function startNewRun(
   db: AdminClient,
   flow: FlowRow,
   input: DispatchInboundInput,
   nodes: Map<string, FlowNodeRow>,
+  extraVars: Record<string, unknown> = {},
 ): Promise<DispatchInboundResult> {
+  const projectVars = await loadProjectVars(db, flow.account_id, flow.project_id);
+  const initialVars: Record<string, unknown> = {
+    ...projectVars,
+    ...(input.templateContext?.template_name
+      ? { template_name: input.templateContext.template_name }
+      : {}),
+    ...(input.templateContext?.button_payload
+      ? { template_button_payload: input.templateContext.button_payload }
+      : {}),
+    ...(input.referralContext?.headline
+      ? { ad_headline: input.referralContext.headline }
+      : {}),
+    ...(input.referralContext?.source_id
+      ? { ad_source_id: input.referralContext.source_id }
+      : {}),
+    ...extraVars,
+  };
+
   // INSERT — partial unique index `idx_one_active_run_per_contact`
   // catches concurrent inserts with 23505. We catch and return as
   // consumed:true (the parallel webhook handles it).
@@ -1277,6 +1463,7 @@ async function startNewRun(
       conversation_id: input.conversationId,
       status: "active",
       current_node_key: flow.entry_node_id,
+      ...(Object.keys(initialVars).length > 0 ? { vars: initialVars } : {}),
     })
     .select("*")
     .maybeSingle();
@@ -1318,4 +1505,52 @@ async function startNewRun(
     flow_run_id: run.id,
     outcome: outcome.outcome === "advanced" ? "started" : outcome.outcome,
   };
+}
+
+/**
+ * Programmatically enrolls a contact into an active Flow (used by
+ * Automations' `start_flow` step). Cancels any prior active run for
+ * this contact when `supersede` is true (default).
+ */
+export async function startFlowForContact(args: {
+  accountId: string;
+  userId: string;
+  flowId: string;
+  contactId: string;
+  conversationId: string;
+  initialVars?: Record<string, unknown>;
+  supersede?: boolean;
+}): Promise<DispatchInboundResult> {
+  const db = supabaseAdmin();
+  const flow = await loadFlow(db, args.flowId);
+  if (!flow || flow.account_id !== args.accountId || flow.status !== "active" || !flow.entry_node_id) {
+    return { consumed: false, outcome: "no_match" };
+  }
+
+  const existing = await loadActiveRunForContact(db, args.accountId, args.contactId);
+  if (existing) {
+    if (args.supersede === false) {
+      return { consumed: false, flow_run_id: existing.id, outcome: "no_match" };
+    }
+    await endRun(db, existing.id, "cancelled", "superseded_by_start_flow");
+  }
+
+  const nodes = await loadAllNodes(db, flow.id);
+  return startNewRun(
+    db,
+    flow,
+    {
+      accountId: args.accountId,
+      userId: args.userId,
+      contactId: args.contactId,
+      conversationId: args.conversationId,
+      message: {
+        kind: "text",
+        text: "",
+        meta_message_id: `automation-start-flow:${flow.id}:${Date.now()}`,
+      },
+    },
+    nodes,
+    args.initialVars ?? {},
+  );
 }

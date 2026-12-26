@@ -41,7 +41,8 @@
     "defaultAvatar": "Avatar",
     "menuProfile": "Perfil",
     "menuSettings": "Configurações",
-    "menuSignOut": "Sair"
+    "menuSignOut": "Sair",
+    "projects": "Projetos"
   },
   "Header": {
     "dashboard": "Painel",
@@ -1219,7 +1220,10 @@
         "wait": "Aguardar",
         "condition": "Condição (Se/Senão)",
         "send_webhook": "Enviar webhook",
-        "close_conversation": "Fechar conversa"
+        "close_conversation": "Fechar conversa",
+        "send_media": "Enviar mídia",
+        "start_flow": "Iniciar fluxo",
+        "set_opt_out": "Definir descadastro de marketing"
       },
       "triggers": {
         "new_message_received": {

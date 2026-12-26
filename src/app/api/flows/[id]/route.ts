@@ -76,8 +76,15 @@ export async function GET(
 interface PutBody {
   name?: string
   description?: string | null
-  trigger_type?: 'keyword' | 'first_inbound_message' | 'manual'
+  trigger_type?:
+    | 'keyword'
+    | 'first_inbound_message'
+    | 'manual'
+    | 'template_reply'
+    | 'ad_referral'
   trigger_config?: Record<string, unknown>
+  project_id?: string | null
+  supersede_active_run?: boolean
   entry_node_id?: string | null
   fallback_policy?: Record<string, unknown>
   nodes?: Array<{
@@ -171,6 +178,39 @@ export async function PUT(
       .eq('account_id', accountId)
     if (updErr) {
       return NextResponse.json({ error: updErr.message }, { status: 500 })
+    }
+  }
+
+  // Persist Phase-1 columns (`project_id`, `supersede_active_run`) that
+  // sit outside the legacy `replace_flow_graph` RPC payload.
+  const extraPatch: Record<string, unknown> = {}
+  if (body.project_id !== undefined) {
+    if (body.project_id) {
+      const { data: proj } = await admin
+        .from('projects')
+        .select('id')
+        .eq('id', body.project_id)
+        .eq('account_id', accountId)
+        .maybeSingle()
+      if (!proj) {
+        return NextResponse.json({ error: 'Project not found in account' }, { status: 400 })
+      }
+      extraPatch.project_id = body.project_id
+    } else {
+      extraPatch.project_id = null
+    }
+  }
+  if (body.supersede_active_run !== undefined) {
+    extraPatch.supersede_active_run = Boolean(body.supersede_active_run)
+  }
+  if (Object.keys(extraPatch).length > 0) {
+    const { error: extraErr } = await admin
+      .from('flows')
+      .update({ ...extraPatch, updated_at: new Date().toISOString() })
+      .eq('id', id)
+      .eq('account_id', accountId)
+    if (extraErr) {
+      return NextResponse.json({ error: extraErr.message }, { status: 500 })
     }
   }
 

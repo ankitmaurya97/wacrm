@@ -30,6 +30,8 @@ export interface AudienceConfig {
   csvContacts?: CsvAudienceRow[];
   excludeTagIds?: string[];
   countryCode?: string;
+  /** Exclude contacts with `marketing_opted_out = true` (default true). */
+  excludeOptedOut?: boolean;
 }
 
 async function withContext<T>(label: string, run: () => Promise<T>): Promise<T> {
@@ -178,7 +180,10 @@ export async function resolveAudienceContacts(
 ): Promise<Contact[]> {
   if (hasUnknownCountry(audience)) return [];
   const excluded = await fetchExcludedIds(db, audience);
-  const keep = (contact: Contact) => !excluded.has(contact.id);
+  const excludeOptedOut = audience.excludeOptedOut !== false;
+  const keep = (contact: Contact) =>
+    !excluded.has(contact.id) &&
+    !(excludeOptedOut && contact.marketing_opted_out === true);
 
   if (audience.type === 'all') {
     const pattern = phoneCountryLikePattern(audience.countryCode);
@@ -197,7 +202,7 @@ export async function resolveAudienceContacts(
     (id) => !excluded.has(id) && (!inCountry || inCountry.has(id)),
   );
   if (wanted.length === 0) return [];
-  return fetchContactsByIds(db, wanted);
+  return (await fetchContactsByIds(db, wanted)).filter(keep);
 }
 
 export async function countAudience(

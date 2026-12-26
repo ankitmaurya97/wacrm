@@ -287,7 +287,13 @@ function TriggerPanel({
                 ...s,
                 trigger_type: v as BuilderState['trigger_type'],
                 trigger_config:
-                  v === 'keyword' ? { keywords: [] } : v === 'manual' ? {} : {},
+                  v === 'keyword'
+                    ? { keywords: [] }
+                    : v === 'template_reply'
+                      ? { template_names: [], button_payloads: [] }
+                      : v === 'ad_referral'
+                        ? { ad_ids: [], headline_contains: [], match_any: false }
+                        : {},
               }))
             }
           >
@@ -297,6 +303,12 @@ function TriggerPanel({
             <SelectContent>
               <SelectItem value="keyword">
                 {t('triggerKeywordTitle')}
+              </SelectItem>
+              <SelectItem value="template_reply">
+                Template / Broadcast Reply
+              </SelectItem>
+              <SelectItem value="ad_referral">
+                Click-to-WhatsApp Ad Referral
               </SelectItem>
               <SelectItem value="first_inbound_message">
                 {t('triggerFirstInboundTitle')}
@@ -326,6 +338,138 @@ function TriggerPanel({
               }
               t={t}
             />
+          </div>
+        )}
+        {state.trigger_type === 'template_reply' && (
+          <div className="space-y-2">
+            <div>
+              <label className="text-muted-foreground mb-1 block text-xs">
+                Approved template names (comma-separated)
+              </label>
+              <Input
+                value={
+                  Array.isArray(state.trigger_config.template_names)
+                    ? (state.trigger_config.template_names as string[]).join(', ')
+                    : ''
+                }
+                onChange={(e) =>
+                  setState((s) => ({
+                    ...s,
+                    trigger_config: {
+                      ...s.trigger_config,
+                      template_names: e.target.value
+                        .split(',')
+                        .map((v) => v.trim())
+                        .filter(Boolean),
+                    },
+                  }))
+                }
+                placeholder="project_launch_brochure, skyline_offer"
+                className="bg-muted"
+              />
+            </div>
+            <div>
+              <label className="text-muted-foreground mb-1 block text-xs">
+                Quick-reply button payloads / labels (optional, comma-separated; leave blank for any reply)
+              </label>
+              <Input
+                value={
+                  Array.isArray(state.trigger_config.button_payloads)
+                    ? (state.trigger_config.button_payloads as string[]).join(', ')
+                    : ''
+                }
+                onChange={(e) =>
+                  setState((s) => ({
+                    ...s,
+                    trigger_config: {
+                      ...s.trigger_config,
+                      button_payloads: e.target.value
+                        .split(',')
+                        .map((v) => v.trim())
+                        .filter(Boolean),
+                    },
+                  }))
+                }
+                placeholder="Get Brochure, Book Site Visit"
+                className="bg-muted"
+              />
+            </div>
+          </div>
+        )}
+        {state.trigger_type === 'ad_referral' && (
+          <div className="space-y-2">
+            <label className="flex items-center gap-2 text-xs text-foreground">
+              <input
+                type="checkbox"
+                checked={state.trigger_config.match_any === true}
+                onChange={(e) =>
+                  setState((s) => ({
+                    ...s,
+                    trigger_config: {
+                      ...s.trigger_config,
+                      match_any: e.target.checked,
+                    },
+                  }))
+                }
+              />
+              Match any Click-to-WhatsApp Ad referral
+            </label>
+            {state.trigger_config.match_any !== true && (
+              <>
+                <div>
+                  <label className="text-muted-foreground mb-1 block text-xs">
+                    Meta Ad IDs (comma-separated)
+                  </label>
+                  <Input
+                    value={
+                      Array.isArray(state.trigger_config.ad_ids)
+                        ? (state.trigger_config.ad_ids as string[]).join(', ')
+                        : ''
+                    }
+                    onChange={(e) =>
+                      setState((s) => ({
+                        ...s,
+                        trigger_config: {
+                          ...s.trigger_config,
+                          ad_ids: e.target.value
+                            .split(',')
+                            .map((v) => v.trim())
+                            .filter(Boolean),
+                        },
+                      }))
+                    }
+                    placeholder="120210000123456789"
+                    className="bg-muted"
+                  />
+                </div>
+                <div>
+                  <label className="text-muted-foreground mb-1 block text-xs">
+                    Ad headline keywords (optional, comma-separated)
+                  </label>
+                  <Input
+                    value={
+                      Array.isArray(state.trigger_config.headline_contains)
+                        ? (state.trigger_config.headline_contains as string[]).join(', ')
+                        : ''
+                    }
+                    onChange={(e) =>
+                      setState((s) => ({
+                        ...s,
+                        trigger_config: {
+                          ...s.trigger_config,
+                          headline_contains: e.target.value
+                            .split(',')
+                            .map((v) => v.trim())
+                            .filter(Boolean),
+                        },
+                      }))
+                    }
+                    placeholder="Skyline Towers, 3 BHK"
+                    className="bg-muted"
+                  />
+                </div>
+              </>
+            )}
           </div>
         )}
       </div>

@@ -11,6 +11,9 @@ import type {
   SendButtonsStepConfig,
   SendListStepConfig,
   SendTemplateStepConfig,
+  SendMediaStepConfig,
+  StartFlowStepConfig,
+  SetOptOutStepConfig,
   SendWebhookStepConfig,
   TagStepConfig,
   UpdateContactFieldStepConfig,
@@ -22,6 +25,8 @@ import { supabaseAdmin } from './admin-client'
 import { addContactTagIfAbsent } from '@/lib/contacts/tag-write'
 import { MAX_TAG_CHAIN_DEPTH, getTagChainDepth } from '@/lib/contacts/tag-chain'
 import { engineSendText, engineSendTemplate, engineSendInteractive } from './meta-send'
+import { engineSendMedia } from '@/lib/flows/meta-send'
+import { startFlowForContact } from '@/lib/flows/engine'
 import { validateInteractivePayload } from '@/lib/whatsapp/interactive'
 import { isDeliverableUrl } from '@/lib/webhooks/ssrf'
 import { isBlockedDestinationError, pinnedFetch } from '@/lib/webhooks/pinned-fetch'
@@ -738,8 +743,14 @@ async function parkForWait(
 }
 
 function waitsForReply(step: AutomationStep): boolean {
-  if (step.step_type !== 'send_buttons' && step.step_type !== 'send_list') return false
-  return (step.step_config as SendButtonsStepConfig).wait_for_reply === true
+  if (
+    step.step_type !== 'send_buttons' &&
+    step.step_type !== 'send_list' &&
+    step.step_type !== 'send_template'
+  ) {
+    return false
+  }
+  return (step.step_config as { wait_for_reply?: boolean }).wait_for_reply === true
 }
 
 /**
@@ -836,8 +847,11 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
               if (bNum) return 1
               return a.localeCompare(b)
             })
-            .map((k) => String(cfg.variables![k]))
+            .map((k) => interpolate(String(cfg.variables![k]), args))
         : []
+      const headerMediaUrl = cfg.header_media_url
+        ? interpolate(cfg.header_media_url, args).trim() || undefined
+        : undefined
       const { whatsapp_message_id } = await engineSendTemplate({
         accountId: args.automation.account_id,
         userId: args.automation.user_id,
@@ -846,8 +860,64 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
         templateName: cfg.template_name,
         language: cfg.language,
         params,
+        headerMediaUrl,
       })
       return `template sent via Meta (${whatsapp_message_id})`
+    }
+
+    case 'send_media': {
+      const cfg = step.step_config as SendMediaStepConfig
+      if (!args.contactId) throw new Error(tErr('needsContact', { step: 'send_media' }))
+      const mediaUrl = interpolate(cfg.media_url ?? '', args).trim()
+      if (!mediaUrl) throw new Error('send_media requires a media_url')
+      const conversationId = await resolveConversationId(args)
+      const { whatsapp_message_id } = await engineSendMedia({
+        accountId: args.automation.account_id,
+        userId: args.automation.user_id,
+        conversationId,
+        contactId: args.contactId,
+        kind: cfg.media_type,
+        link: mediaUrl,
+        caption: cfg.caption ? interpolate(cfg.caption, args) : undefined,
+        filename: cfg.filename ? interpolate(cfg.filename, args) : undefined,
+      })
+      return `${cfg.media_type} sent via Meta (${whatsapp_message_id})`
+    }
+
+    case 'start_flow': {
+      const cfg = step.step_config as StartFlowStepConfig
+      if (!args.contactId) throw new Error(tErr('needsContact', { step: 'start_flow' }))
+      if (!cfg.flow_id) throw new Error('start_flow requires flow_id')
+      const conversationId = await resolveConversationId(args)
+      const result = await startFlowForContact({
+        accountId: args.automation.account_id,
+        userId: args.automation.user_id,
+        flowId: cfg.flow_id,
+        contactId: args.contactId,
+        conversationId,
+        initialVars: args.context.vars ?? {},
+        supersede: cfg.supersede !== false,
+      })
+      if (!result.consumed) {
+        return `flow ${cfg.flow_id} not started (${result.outcome ?? 'inactive'})`
+      }
+      return `flow ${cfg.flow_id} started (${result.flow_run_id ?? result.outcome})`
+    }
+
+    case 'set_opt_out': {
+      const cfg = step.step_config as SetOptOutStepConfig
+      if (!args.contactId) throw new Error(tErr('needsContact', { step: 'set_opt_out' }))
+      const optedOut = cfg.opted_out !== false
+      await db
+        .from('contacts')
+        .update({
+          marketing_opted_out: optedOut,
+          marketing_opted_out_at: optedOut ? new Date().toISOString() : null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', args.contactId)
+        .eq('account_id', args.automation.account_id)
+      return optedOut ? 'contact opted out of marketing' : 'contact opted back in'
     }
 
     case 'add_tag': {

@@ -78,6 +78,22 @@ function validateOne(step: StepLike, path: string, issues: ValidationIssue[]): v
         issues.push({ path: `${path}.template_name`, message: t('templateNameRequired') })
       }
       break
+    case 'send_media':
+      if (!['image', 'video', 'document'].includes(String(c.media_type))) {
+        issues.push({ path: `${path}.media_type`, message: 'Select a media type (image, video, or document).' })
+      }
+      if (!nonEmpty(c.media_url)) {
+        issues.push({ path: `${path}.media_url`, message: 'A media URL is required.' })
+      }
+      break
+    case 'start_flow':
+      if (!nonEmpty(c.flow_id)) {
+        issues.push({ path: `${path}.flow_id`, message: 'Select a Flow to start.' })
+      }
+      break
+    case 'set_opt_out':
+      // opted_out defaults to true if omitted.
+      break
     case 'add_tag':
     case 'remove_tag':
       if (!nonEmpty(c.tag_id)) {

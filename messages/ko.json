@@ -41,7 +41,8 @@
     "defaultAvatar": "아바타",
     "menuProfile": "프로필",
     "menuSettings": "설정",
-    "menuSignOut": "로그아웃"
+    "menuSignOut": "로그아웃",
+    "projects": "프로젝트"
   },
   "Header": {
     "dashboard": "대시보드",
@@ -1219,7 +1220,10 @@
         "wait": "대기",
         "condition": "조건 (If/Else)",
         "send_webhook": "웹훅 보내기",
-        "close_conversation": "대화 닫기"
+        "close_conversation": "대화 닫기",
+        "send_media": "미디어 보내기",
+        "start_flow": "플로우 시작",
+        "set_opt_out": "마케팅 수신 거부 설정"
       },
       "triggers": {
         "new_message_received": {

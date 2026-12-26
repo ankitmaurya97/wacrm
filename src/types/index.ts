@@ -122,6 +122,8 @@ export interface Contact {
   avatar_url?: string;
   referral_source?: ContactReferralSource | null;
   referral_received_at?: string | null;
+  marketing_opted_out?: boolean;
+  marketing_opted_out_at?: string | null;
   created_at: string;
   updated_at: string;
   /** Hydrated by queries that embed `contact_tags(tags(*))` (e.g. the
@@ -440,6 +442,8 @@ export interface Broadcast {
    */
   delivery_locked_at?: string | null;
   delivery_lease_until?: string | null;
+  follow_up_flow_id?: string | null;
+  project_id?: string | null;
   created_at: string;
 }
 
@@ -496,6 +500,9 @@ export type AutomationStepType =
   | 'send_buttons'
   | 'send_list'
   | 'send_template'
+  | 'send_media'
+  | 'start_flow'
+  | 'set_opt_out'
   | 'add_tag'
   | 'remove_tag'
   | 'assign_conversation'
@@ -569,6 +576,49 @@ export interface SendTemplateStepConfig {
   template_name: string;
   language?: string;
   variables?: Record<string, string>;
+  /** Optional header media URL (image/document/video) for templates with media headers. */
+  header_media_url?: string;
+  /** Park the automation run until the contact replies to this template. */
+  wait_for_reply?: boolean;
+}
+
+export interface SendMediaStepConfig {
+  media_type: 'image' | 'video' | 'document';
+  media_url: string;
+  caption?: string;
+  filename?: string;
+}
+
+export interface StartFlowStepConfig {
+  flow_id: string;
+  supersede?: boolean;
+}
+
+export interface SetOptOutStepConfig {
+  opted_out: boolean;
+}
+
+export interface Project {
+  id: string;
+  account_id: string;
+  user_id: string;
+  name: string;
+  slug: string;
+  location_name?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  price_range?: string | null;
+  configurations?: string | null;
+  rera_id?: string | null;
+  brochure_url?: string | null;
+  floor_plan_url?: string | null;
+  default_pipeline_id?: string | null;
+  default_stage_id?: string | null;
+  meta_ad_ids: string[];
+  template_names: string[];
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface TagStepConfig {
@@ -631,6 +681,9 @@ export type AutomationStepConfig =
   | SendButtonsStepConfig
   | SendListStepConfig
   | SendTemplateStepConfig
+  | SendMediaStepConfig
+  | StartFlowStepConfig
+  | SetOptOutStepConfig
   | TagStepConfig
   | AssignConversationStepConfig
   | UpdateContactFieldStepConfig

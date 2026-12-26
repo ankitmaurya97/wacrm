@@ -84,8 +84,15 @@ export async function POST(request: Request) {
     | {
         name?: string
         description?: string | null
-        trigger_type?: 'keyword' | 'first_inbound_message' | 'manual'
+        trigger_type?:
+          | 'keyword'
+          | 'first_inbound_message'
+          | 'manual'
+          | 'template_reply'
+          | 'ad_referral'
         trigger_config?: Record<string, unknown>
+        project_id?: string | null
+        supersede_active_run?: boolean
         /**
          * If set, clone the matching template's name + trigger +
          * entry_node_id + nodes[] into a fresh draft for this user.
@@ -169,6 +176,10 @@ export async function POST(request: Request) {
       status: 'draft',
       trigger_type,
       trigger_config: body.trigger_config ?? {},
+      ...(body.project_id !== undefined ? { project_id: body.project_id } : {}),
+      ...(body.supersede_active_run !== undefined
+        ? { supersede_active_run: Boolean(body.supersede_active_run) }
+        : {}),
     })
     .select()
     .single()

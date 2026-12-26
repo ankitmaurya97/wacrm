@@ -41,7 +41,8 @@
     "defaultAvatar": "Avatar",
     "menuProfile": "Perfil",
     "menuSettings": "Configuración",
-    "menuSignOut": "Cerrar sesión"
+    "menuSignOut": "Cerrar sesión",
+    "projects": "Proyectos"
   },
   "Header": {
     "dashboard": "Panel",
@@ -1219,7 +1220,10 @@
         "wait": "Esperar",
         "condition": "Condición (Si/Si no)",
         "send_webhook": "Enviar webhook",
-        "close_conversation": "Cerrar conversación"
+        "close_conversation": "Cerrar conversación",
+        "send_media": "Enviar archivo multimedia",
+        "start_flow": "Iniciar flujo",
+        "set_opt_out": "Configurar baja de marketing"
       },
       "triggers": {
         "new_message_received": {

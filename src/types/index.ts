@@ -493,7 +493,9 @@ export type AutomationTriggerType =
   | 'time_based'
   /** Customer tapped a reply button / list row whose id matches; lets
    *  multi-step menus be chained across automations. */
-  | 'interactive_reply';
+  | 'interactive_reply'
+  /** Fired when a deal moves into a target pipeline stage. */
+  | 'deal_stage_changed';
 
 export type AutomationStepType =
   | 'send_message'
@@ -508,6 +510,7 @@ export type AutomationStepType =
   | 'assign_conversation'
   | 'update_contact_field'
   | 'create_deal'
+  | 'move_deal_stage'
   | 'wait'
   | 'condition'
   | 'send_webhook'
@@ -648,6 +651,16 @@ export interface CreateDealStepConfig {
   stage_id: string;
   title: string;
   value?: number;
+}
+
+export interface MoveDealStageStepConfig {
+  pipeline_id: string;
+  stage_id: string;
+}
+
+export interface DealStageChangedAutomationTriggerConfig {
+  pipeline_id?: string;
+  stage_id: string;
 }
 
 export interface WaitStepConfig {

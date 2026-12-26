@@ -95,6 +95,7 @@ export async function POST(
           | 'manual'
           | 'template_reply'
           | 'ad_referral'
+          | 'deal_stage_changed'
         trigger_config: Record<string, unknown>
         entry_node_id: string | null
       },

@@ -210,6 +210,12 @@ export function defaultConfigFor(type: NodeType): Record<string, unknown> {
       return { field: "name", value: "", next_node_key: "" };
     case "create_deal":
       return { pipeline_id: "", stage_id: "", title: "", value_expr: "", next_node_key: "" };
+    case "move_deal_stage":
+      return { pipeline_id: "", stage_id: "", next_node_key: "" };
+    case "wait":
+      return { amount: 4, unit: "hours", on_timeout_next: "", on_reply_next: "" };
+    case "ai_qa":
+      return { prompt_text: "Ask me any question about this property! Reply 'agent' anytime to talk to our advisor.", max_turns: 3, exit_keywords: ["agent", "book visit"], next_node_key: "" };
     case "send_location":
       return { latitude: 0, longitude: 0, name: "", address: "", next_node_key: "" };
     case "send_template":

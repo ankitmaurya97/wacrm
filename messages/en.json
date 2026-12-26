@@ -1223,7 +1223,8 @@
         "close_conversation": "Close Conversation",
         "send_media": "Send Media",
         "start_flow": "Start Flow",
-        "set_opt_out": "Set Marketing Opt-Out"
+        "set_opt_out": "Set Marketing Opt-Out",
+        "move_deal_stage": "Move Deal Stage"
       },
       "triggers": {
         "new_message_received": {
@@ -1257,6 +1258,10 @@
         "time_based": {
           "label": "Time-Based",
           "hint": "On a recurring schedule"
+        },
+        "deal_stage_changed": {
+          "label": "Deal Stage Changed",
+          "description": "Fires when a deal moves to a target pipeline stage"
         }
       },
       "trigger": "Trigger",
@@ -1604,6 +1609,18 @@
         "send_template": {
           "label": "Send template",
           "blurb": "Sends an approved Meta WhatsApp template"
+        },
+        "move_deal_stage": {
+          "label": "Move deal stage",
+          "blurb": "Moves the contact's open deal to another stage"
+        },
+        "wait": {
+          "label": "Wait / delay",
+          "blurb": "Pauses the flow and branches on reply or timeout"
+        },
+        "ai_qa": {
+          "label": "AI Q&A",
+          "blurb": "Answers buyer questions from your Knowledge Base"
         }
       }
     },

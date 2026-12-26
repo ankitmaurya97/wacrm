@@ -1223,7 +1223,8 @@
         "close_conversation": "Fechar conversa",
         "send_media": "Enviar mídia",
         "start_flow": "Iniciar fluxo",
-        "set_opt_out": "Definir descadastro de marketing"
+        "set_opt_out": "Definir descadastro de marketing",
+        "move_deal_stage": "Mover etapa do negócio"
       },
       "triggers": {
         "new_message_received": {
@@ -1257,6 +1258,10 @@
         "time_based": {
           "label": "Por horário",
           "hint": "Em um agendamento recorrente"
+        },
+        "deal_stage_changed": {
+          "label": "Etapa do negócio alterada",
+          "description": "Dispara quando um negócio muda de etapa"
         }
       },
       "trigger": "Gatilho",
@@ -1604,6 +1609,18 @@
         "send_template": {
           "label": "Enviar modelo",
           "blurb": "Envia um modelo aprovado do WhatsApp Meta"
+        },
+        "move_deal_stage": {
+          "label": "Mover etapa do negócio",
+          "blurb": "Move o negócio aberto para outra etapa"
+        },
+        "wait": {
+          "label": "Aguardar / atraso",
+          "blurb": "Pausa o fluxo e ramifica por resposta ou tempo"
+        },
+        "ai_qa": {
+          "label": "IA Perguntas",
+          "blurb": "Responde dúvidas usando sua base de conhecimento"
         }
       }
     },

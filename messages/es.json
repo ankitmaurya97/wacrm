@@ -1223,7 +1223,8 @@
         "close_conversation": "Cerrar conversación",
         "send_media": "Enviar archivo multimedia",
         "start_flow": "Iniciar flujo",
-        "set_opt_out": "Configurar baja de marketing"
+        "set_opt_out": "Configurar baja de marketing",
+        "move_deal_stage": "Mover etapa del negocio"
       },
       "triggers": {
         "new_message_received": {
@@ -1257,6 +1258,10 @@
         "time_based": {
           "label": "Por horario",
           "hint": "Según una programación recurrente"
+        },
+        "deal_stage_changed": {
+          "label": "Cambio de etapa",
+          "description": "Se activa cuando un negocio cambia a una etapa"
         }
       },
       "trigger": "Disparador",
@@ -1604,6 +1609,18 @@
         "send_template": {
           "label": "Enviar plantilla",
           "blurb": "Envía una plantilla aprobada de Meta WhatsApp"
+        },
+        "move_deal_stage": {
+          "label": "Mover etapa del negocio",
+          "blurb": "Mueve el negocio abierto a otra etapa"
+        },
+        "wait": {
+          "label": "Esperar / pausa",
+          "blurb": "Pausa el flujo y ramifica por respuesta o tiempo"
+        },
+        "ai_qa": {
+          "label": "IA Preguntas",
+          "blurb": "Responde dudas usando tu base de conocimiento"
         }
       }
     },

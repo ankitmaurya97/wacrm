@@ -42,15 +42,18 @@ import {
 } from "./meta-send";
 import { engineSendTemplate } from "@/lib/automations/meta-send";
 import { pickNextRoundRobinAgent } from "@/lib/auth/round-robin";
+import { dispatchInboundToAiReply } from "@/lib/ai/auto-reply";
 import { decideFallback, resolveFallbackPolicy } from "./fallback";
 import { addContactTagAndDispatch } from "@/lib/contacts/tag-events";
 import { removeContactTag } from "@/lib/contacts/tag-write";
 import { checkRunTimeout, markRunTimedOut, type RunTimeoutCheck } from "./timeout";
 import {
   type AdReferralTriggerConfig,
+  type AiQaNodeConfig,
   type CollectInputNodeConfig,
   type ConditionNodeConfig,
   type CreateDealNodeConfig,
+  type DealStageChangedTriggerConfig,
   type DispatchInboundInput,
   type DispatchInboundResult,
   type FlowNodeRow,
@@ -58,6 +61,7 @@ import {
   type FlowRunRow,
   type InboundReferralContext,
   type InboundTemplateContext,
+  type MoveDealStageNodeConfig,
   type ParsedInbound,
   type SendButtonsNodeConfig,
   type SendListNodeConfig,
@@ -70,6 +74,7 @@ import {
   type KeywordTriggerConfig,
   type TemplateReplyTriggerConfig,
   type UpdateContactFieldNodeConfig,
+  type WaitNodeConfig,
   AUTO_ADVANCING_NODE_TYPES,
   MAX_NODES_PER_ADVANCE,
 } from "./types";
@@ -305,8 +310,42 @@ export function isSuspending(node_type: string): boolean {
   return (
     node_type === "send_buttons" ||
     node_type === "send_list" ||
-    node_type === "collect_input"
+    node_type === "collect_input" ||
+    node_type === "wait" ||
+    node_type === "ai_qa"
   );
+}
+
+export function computeWaitResumeAt(
+  now: Date,
+  amount: number,
+  unit: WaitNodeConfig["unit"],
+): Date {
+  const msPerUnit =
+    unit === "days"
+      ? 24 * 60 * 60 * 1000
+      : unit === "hours"
+        ? 60 * 60 * 1000
+        : 60 * 1000;
+  return new Date(now.getTime() + Math.max(1, amount) * msPerUnit);
+}
+
+export function formatHandoffSummaryNote(
+  note: string | null | undefined,
+  vars: Record<string, unknown>,
+): string | null {
+  const entries = Object.entries(vars ?? {}).filter(
+    ([k, v]) => !k.startsWith("_") && v !== null && v !== undefined && String(v).trim() !== "",
+  );
+  const lines: string[] = [];
+  if (note?.trim()) lines.push(note.trim());
+  if (entries.length > 0) {
+    lines.push(
+      "Collected Flow details:\n" +
+        entries.map(([k, v]) => `• ${k}: ${String(v)}`).join("\n"),
+    );
+  }
+  return lines.length > 0 ? lines.join("\n\n") : null;
 }
 
 /** Nodes that end the run. */
@@ -669,10 +708,26 @@ async function executeHandoff(
       .update(convUpdate)
       .eq("id", run.conversation_id);
   }
+  const interpolatedNote = cfg.note ? interpolateVars(cfg.note, run.vars) : null;
   await logEvent(db, run.id, "handoff", node.node_key, {
-    note: cfg.note ? interpolateVars(cfg.note, run.vars) : null,
+    note: interpolatedNote,
     assigned_to: resolvedAssignee,
   });
+  // Persist a rich handoff summary note on the contact so the assigned
+  // agent sees all collected Flow answers immediately in the inbox sidebar.
+  const summaryBody = formatHandoffSummaryNote(interpolatedNote, run.vars);
+  if (summaryBody && run.contact_id) {
+    try {
+      await db.from("contact_notes").insert({
+        account_id: run.account_id,
+        contact_id: run.contact_id,
+        user_id: resolvedAssignee ?? run.user_id,
+        content: summaryBody,
+      });
+    } catch {
+      // Best-effort — never block handoff completion on note insert.
+    }
+  }
   await endRun(db, run.id, "handed_off", "handoff_node");
 }
 
@@ -1126,6 +1181,92 @@ async function advanceFromNodeKey(
       currentKey = cfg.next_node_key;
       continue;
     }
+    if (node.node_type === "move_deal_stage") {
+      const cfg = node.config as unknown as MoveDealStageNodeConfig;
+      try {
+        if (run.contact_id && cfg.pipeline_id && cfg.stage_id) {
+          const { data: latestDeals } = await db
+            .from("deals")
+            .select("id")
+            .eq("account_id", run.account_id)
+            .eq("contact_id", run.contact_id)
+            .eq("pipeline_id", cfg.pipeline_id)
+            .eq("status", "open")
+            .order("created_at", { ascending: false })
+            .limit(1);
+          const dealId = (latestDeals?.[0] as { id?: string } | undefined)?.id;
+          if (dealId) {
+            await db
+              .from("deals")
+              .update({ stage_id: cfg.stage_id, updated_at: new Date().toISOString() })
+              .eq("id", dealId)
+              .eq("account_id", run.account_id);
+          }
+        }
+      } catch (err) {
+        await logEvent(db, run.id, "error", node.node_key, {
+          reason: "move_deal_stage_failed",
+          detail: err instanceof Error ? err.message : String(err),
+        });
+      }
+      currentKey = cfg.next_node_key;
+      continue;
+    }
+    if (node.node_type === "wait") {
+      const cfg = node.config as unknown as WaitNodeConfig;
+      const resumeAt = computeWaitResumeAt(new Date(), cfg.amount ?? 1, cfg.unit ?? "hours");
+      await db
+        .from("flow_runs")
+        .update({
+          current_node_key: node.node_key,
+          resume_at: resumeAt.toISOString(),
+          last_advanced_at: new Date().toISOString(),
+        })
+        .eq("id", run.id)
+        .eq("status", "active");
+      run.current_node_key = node.node_key;
+      run.resume_at = resumeAt.toISOString();
+      await logEvent(db, run.id, "node_entered", node.node_key, {
+        node_type: "wait",
+        resume_at: resumeAt.toISOString(),
+      });
+      return { outcome: "advanced" };
+    }
+    if (node.node_type === "ai_qa") {
+      const cfg = node.config as unknown as AiQaNodeConfig;
+      try {
+        const { whatsapp_message_id } = await engineSendText({
+          accountId: run.account_id,
+          userId: run.user_id,
+          conversationId: run.conversation_id!,
+          contactId: run.contact_id!,
+          text: interpolateVars(cfg.prompt_text, run.vars),
+        });
+        await logEvent(db, run.id, "message_sent", node.node_key, {
+          node_type: "ai_qa",
+          whatsapp_message_id,
+        });
+      } catch (err) {
+        await logEvent(db, run.id, "error", node.node_key, {
+          reason: "ai_qa_prompt_failed",
+          detail: err instanceof Error ? err.message : String(err),
+        });
+        await endRun(db, run.id, "failed", "ai_qa_prompt_failed");
+        return { outcome: "completed" };
+      }
+      const advanced = await advanceCurrentNodeKey(
+        db,
+        run.id,
+        run.current_node_key,
+        node.node_key,
+      );
+      if (!advanced) {
+        await logEvent(db, run.id, "error", node.node_key, {
+          reason: "lost_race_during_advance",
+        });
+      }
+      return { outcome: "advanced" };
+    }
     if (node.node_type === "send_buttons") {
       // Same failure contract as send_message / send_media /
       // collect_input above: log + fail the run. Previously an
@@ -1448,6 +1589,54 @@ async function handleReplyForActiveRun(
       currentNode.node_type === "send_list")
   ) {
     matched = matchReplyId(currentNode, message.reply_id);
+  } else if (currentNode.node_type === "wait") {
+    // Customer replied early during a wait node — interrupt the timer and
+    // advance immediately along `on_reply_next` (or `on_timeout_next`).
+    const cfg = currentNode.config as unknown as WaitNodeConfig;
+    const nextKey = cfg.on_reply_next || cfg.on_timeout_next;
+    if (nextKey) {
+      if (!(await claimReplyTransition(db, run, nextKey, { resume_at: null }))) {
+        return lostReplyRace(db, run, currentNode.node_key);
+      }
+      run.resume_at = null;
+      const outcome = await advanceFromNodeKey(db, run, nextKey, nodes);
+      return { consumed: true, flow_run_id: run.id, outcome: outcome.outcome };
+    }
+  } else if (currentNode.node_type === "ai_qa" && message.kind === "text") {
+    const cfg = currentNode.config as unknown as AiQaNodeConfig;
+    const maxTurns = cfg.max_turns && cfg.max_turns > 0 ? cfg.max_turns : 3;
+    const prevTurns = Number(run.vars._ai_qa_turns ?? 0);
+    const lowerText = message.text.trim().toLowerCase();
+    const wantsExit = (cfg.exit_keywords ?? []).some(
+      (kw) => kw.trim() && lowerText.includes(kw.trim().toLowerCase()),
+    );
+    if (wantsExit || prevTurns >= maxTurns) {
+      const cleanedVars = { ...run.vars, _ai_qa_turns: 0 };
+      if (!(await claimReplyTransition(db, run, cfg.next_node_key, { vars: cleanedVars }))) {
+        return lostReplyRace(db, run, currentNode.node_key);
+      }
+      run.vars = cleanedVars;
+      const outcome = await advanceFromNodeKey(db, run, cfg.next_node_key, nodes);
+      return { consumed: true, flow_run_id: run.id, outcome: outcome.outcome };
+    }
+    // Delegate the question to the account's RAG Knowledge Base AI.
+    const nextVars = { ...run.vars, _ai_qa_turns: prevTurns + 1 };
+    await db
+      .from("flow_runs")
+      .update({ vars: nextVars, last_advanced_at: new Date().toISOString() })
+      .eq("id", run.id)
+      .eq("status", "active");
+    run.vars = nextVars;
+    if (run.conversation_id && run.contact_id) {
+      await dispatchInboundToAiReply({
+        accountId: run.account_id,
+        conversationId: run.conversation_id,
+        contactId: run.contact_id,
+        configOwnerUserId: run.user_id,
+        inboundMessageId: message.meta_message_id,
+      });
+    }
+    return { consumed: true, flow_run_id: run.id, outcome: "advanced" };
   } else if (
     message.kind === "text" &&
     currentNode.node_type === "collect_input"
@@ -1787,4 +1976,101 @@ export async function startFlowForContact(args: {
     nodes,
     args.initialVars ?? {},
   );
+}
+
+/**
+ * Called by `/api/flows/cron`: resumes any active Flow runs parked on a
+ * `wait` node whose `resume_at <= now`.
+ */
+export async function resumeDueFlowWaits(
+  db: AdminClient,
+  now: Date,
+  limit = 100,
+): Promise<number> {
+  const query = db
+    .from("flow_runs")
+    .select("*")
+    .eq("status", "active");
+  if (typeof (query as unknown as { lte?: unknown }).lte !== "function") {
+    return 0;
+  }
+  const { data: dueRuns, error } = await query
+    .lte("resume_at", now.toISOString())
+    .order("resume_at", { ascending: true })
+    .limit(limit);
+  if (error || !dueRuns || dueRuns.length === 0) return 0;
+
+  let resumed = 0;
+  for (const run of dueRuns as FlowRunRow[]) {
+    if (!run.current_node_key) continue;
+    const flow = await loadFlow(db, run.flow_id);
+    if (!flow || flow.status !== "active") {
+      await endRun(db, run.id, "cancelled", "flow_not_active");
+      continue;
+    }
+    const nodes = await loadAllNodes(db, run.flow_id);
+    const waitNode = nodes.get(run.current_node_key);
+    if (!waitNode || waitNode.node_type !== "wait") {
+      await db.from("flow_runs").update({ resume_at: null }).eq("id", run.id);
+      continue;
+    }
+    const cfg = waitNode.config as unknown as WaitNodeConfig;
+    if (!cfg.on_timeout_next) {
+      await endRun(db, run.id, "completed", "wait_no_next");
+      continue;
+    }
+    const claimed = await claimReplyTransition(db, run, cfg.on_timeout_next, {
+      resume_at: null,
+    });
+    if (!claimed) continue;
+    run.resume_at = null;
+    await advanceFromNodeKey(db, run, cfg.on_timeout_next, nodes);
+    resumed += 1;
+  }
+  return resumed;
+}
+
+/**
+ * Dispatches a `deal_stage_changed` event to any active Flow matching the
+ * target pipeline & stage.
+ */
+export async function dispatchDealStageChangedToFlows(args: {
+  accountId: string;
+  userId: string;
+  contactId: string;
+  conversationId: string;
+  pipelineId: string;
+  stageId: string;
+  dealTitle?: string;
+}): Promise<number> {
+  const db = supabaseAdmin();
+  const { data: flows, error } = await db
+    .from("flows")
+    .select("*")
+    .eq("account_id", args.accountId)
+    .eq("status", "active")
+    .eq("trigger_type", "deal_stage_changed");
+  if (error || !flows || flows.length === 0) return 0;
+
+  let started = 0;
+  for (const flow of flows as FlowRow[]) {
+    const cfg = flow.trigger_config as DealStageChangedTriggerConfig;
+    if (cfg.stage_id !== args.stageId) continue;
+    if (cfg.pipeline_id && cfg.pipeline_id !== args.pipelineId) continue;
+    const res = await startFlowForContact({
+      accountId: args.accountId,
+      userId: args.userId,
+      flowId: flow.id,
+      contactId: args.contactId,
+      conversationId: args.conversationId,
+      initialVars: {
+        deal_pipeline_id: args.pipelineId,
+        deal_stage_id: args.stageId,
+        ...(args.dealTitle ? { deal_title: args.dealTitle } : {}),
+      },
+      supersede: flow.supersede_active_run !== false,
+    });
+    if (res.consumed) started += 1;
+  }
+  return started;
 }

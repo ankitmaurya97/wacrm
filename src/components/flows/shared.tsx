@@ -17,7 +17,10 @@
  */
 
 import {
+  ArrowRightLeft,
+  Bot,
   Briefcase,
+  Clock,
   FileText,
   Flag,
   GitFork,
@@ -57,6 +60,9 @@ export type NodeType =
   | 'set_tag'
   | 'update_contact_field'
   | 'create_deal'
+  | 'move_deal_stage'
+  | 'wait'
+  | 'ai_qa'
   | 'handoff'
   | 'end';
 
@@ -177,6 +183,24 @@ export const NODE_META: Record<
     color: 'text-amber-400',
     category: 'logic',
   },
+  move_deal_stage: {
+    slugSeed: 'Move deal stage',
+    icon: ArrowRightLeft,
+    color: 'text-amber-300',
+    category: 'logic',
+  },
+  wait: {
+    slugSeed: 'Wait',
+    icon: Clock,
+    color: 'text-slate-400',
+    category: 'flow',
+  },
+  ai_qa: {
+    slugSeed: 'AI Q&A',
+    icon: Bot,
+    color: 'text-emerald-400',
+    category: 'logic',
+  },
   handoff: {
     slugSeed: 'Handoff to agent',
     icon: UserPlus,
@@ -231,6 +255,9 @@ const NODE_HUE: Record<NodeType, { l: number; c: number; h: number }> = {
   set_tag: { l: 0.65, c: 0.15, h: 350 }, // pink
   update_contact_field: { l: 0.64, c: 0.13, h: 225 }, // blue CRM write
   create_deal: { l: 0.68, c: 0.16, h: 80 }, // gold pipeline deal
+  move_deal_stage: { l: 0.66, c: 0.14, h: 95 }, // warm stage shift
+  wait: { l: 0.6, c: 0.04, h: 250 }, // cool slate pause
+  ai_qa: { l: 0.64, c: 0.15, h: 145 }, // emerald AI
   handoff: { l: 0.65, c: 0.17, h: 16 }, // rose — hands off
   end: { l: 0.55, c: 0.01, h: 260 }, // neutral grey — terminal
 };
@@ -464,6 +491,17 @@ export function summarizeNode(
       const name = typeof cfg.template_name === 'string' ? cfg.template_name : '';
       return name ? `Template: ${name}` : 'Select template';
     }
+    case 'move_deal_stage':
+      return cfg.stage_id ? `Move deal → ${String(cfg.stage_id).slice(0, 8)}…` : 'Move deal stage';
+    case 'wait': {
+      const amt = cfg.amount ?? '?';
+      const unit = typeof cfg.unit === 'string' ? cfg.unit : 'hours';
+      return `Wait ${amt} ${unit}`;
+    }
+    case 'ai_qa':
+      return typeof cfg.prompt_text === 'string' && cfg.prompt_text
+        ? `AI Q&A: ${truncate(cfg.prompt_text, 40)}`
+        : 'AI Knowledge Base Q&A';
     case 'handoff': {
       const note = typeof cfg.note === 'string' ? cfg.note : '';
       return note.length > 0 ? truncate(note) : null;

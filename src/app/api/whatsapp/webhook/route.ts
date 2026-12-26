@@ -867,6 +867,26 @@ async function processMessage(
   })
   const referralContext = extractInboundReferralContext(message.referral)
 
+  // Track Meta's 24h Customer Service Window (`last_inbound_at`) and 72h
+  // Click-to-WhatsApp Ad Free Entry Point window (`free_entry_point_expires_at`).
+  try {
+    const windowPatch: Record<string, unknown> = {
+      last_inbound_at: receivedAt,
+    }
+    if (referralContext) {
+      windowPatch.free_entry_point_expires_at = new Date(
+        new Date(receivedAt).getTime() + 72 * 60 * 60 * 1000,
+      ).toISOString()
+    }
+    await supabaseAdmin()
+      .from('conversations')
+      .update(windowPatch)
+      .eq('id', conversation.id)
+      .eq('account_id', accountId)
+  } catch {
+    // Best-effort metadata update.
+  }
+
   const flowResult = await dispatchInboundToFlows({
     accountId,
     userId: configOwnerUserId,

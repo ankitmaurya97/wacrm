@@ -310,6 +310,9 @@ function TriggerPanel({
               <SelectItem value="ad_referral">
                 Click-to-WhatsApp Ad Referral
               </SelectItem>
+              <SelectItem value="deal_stage_changed">
+                Deal Stage Changed
+              </SelectItem>
               <SelectItem value="first_inbound_message">
                 {t('triggerFirstInboundTitle')}
               </SelectItem>
@@ -470,6 +473,42 @@ function TriggerPanel({
                 </div>
               </>
             )}
+          </div>
+        )}
+        {state.trigger_type === 'deal_stage_changed' && (
+          <div className="space-y-2">
+            <div>
+              <label className="text-muted-foreground mb-1 block text-xs">
+                Target Stage ID *
+              </label>
+              <Input
+                value={String(state.trigger_config.stage_id ?? '')}
+                onChange={(e) =>
+                  setState((s) => ({
+                    ...s,
+                    trigger_config: { ...s.trigger_config, stage_id: e.target.value },
+                  }))
+                }
+                placeholder="Pipeline Stage UUID"
+                className="bg-muted font-mono text-xs"
+              />
+            </div>
+            <div>
+              <label className="text-muted-foreground mb-1 block text-xs">
+                Pipeline ID (optional)
+              </label>
+              <Input
+                value={String(state.trigger_config.pipeline_id ?? '')}
+                onChange={(e) =>
+                  setState((s) => ({
+                    ...s,
+                    trigger_config: { ...s.trigger_config, pipeline_id: e.target.value },
+                  }))
+                }
+                placeholder="Pipeline UUID (optional)"
+                className="bg-muted font-mono text-xs"
+              />
+            </div>
           </div>
         )}
       </div>

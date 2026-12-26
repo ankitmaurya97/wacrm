@@ -2,6 +2,7 @@ import { timingSafeEqual } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/flows/admin-client'
 import { checkRunTimeout, markRunTimedOut } from '@/lib/flows/timeout'
+import { resumeDueFlowWaits } from '@/lib/flows/engine'
 
 const TIMEOUT_SWEEP_PAGE_SIZE = 500
 const TIMEOUT_SWEEP_MAX_PAGES = 20
@@ -82,5 +83,12 @@ export async function GET(request: Request) {
     if (rows.length < TIMEOUT_SWEEP_PAGE_SIZE || sweptThisPage === 0) break
   }
 
-  return NextResponse.json({ swept })
+  let resumed = 0
+  try {
+    resumed = await resumeDueFlowWaits(admin, now)
+  } catch (err) {
+    console.error('[flows-cron] resumeDueFlowWaits failed:', err)
+  }
+
+  return NextResponse.json(resumed > 0 ? { swept, resumed } : { swept })
 }

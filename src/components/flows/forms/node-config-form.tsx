@@ -447,6 +447,143 @@ export function NodeConfigForm({
         </>
       );
 
+    case "move_deal_stage":
+      return (
+        <>
+          <div>
+            <label className="mb-1 block text-xs text-muted-foreground">
+              Pipeline ID
+            </label>
+            <Input
+              value={(cfg as { pipeline_id?: string }).pipeline_id ?? ""}
+              onChange={(e) => onUpdateConfig({ pipeline_id: e.target.value })}
+              placeholder="Pipeline UUID"
+              className="bg-muted font-mono text-xs"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs text-muted-foreground">
+              Target Stage ID
+            </label>
+            <Input
+              value={(cfg as { stage_id?: string }).stage_id ?? ""}
+              onChange={(e) => onUpdateConfig({ stage_id: e.target.value })}
+              placeholder="Stage UUID"
+              className="bg-muted font-mono text-xs"
+            />
+          </div>
+          <NextNodeRow
+            value={(cfg as { next_node_key?: string }).next_node_key ?? ""}
+            allNodes={allNodes}
+            currentKey={node.node_key}
+            onChange={(v) => onUpdateConfig({ next_node_key: v })}
+            label={t("nextStep")}
+          />
+        </>
+      );
+
+    case "wait":
+      return (
+        <>
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="mb-1 block text-xs text-muted-foreground">
+                Duration
+              </label>
+              <Input
+                type="number"
+                min={1}
+                value={String((cfg as { amount?: number }).amount ?? 4)}
+                onChange={(e) => onUpdateConfig({ amount: Number(e.target.value) })}
+                className="bg-muted text-xs"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs text-muted-foreground">
+                Unit
+              </label>
+              <select
+                value={(cfg as { unit?: string }).unit ?? "hours"}
+                onChange={(e) => onUpdateConfig({ unit: e.target.value })}
+                className="w-full rounded-md border border-border bg-muted px-2 py-1.5 text-xs text-foreground"
+              >
+                <option value="minutes">Minutes</option>
+                <option value="hours">Hours</option>
+                <option value="days">Days</option>
+              </select>
+            </div>
+          </div>
+          <NextNodeRow
+            value={(cfg as { on_timeout_next?: string }).on_timeout_next ?? ""}
+            allNodes={allNodes}
+            currentKey={node.node_key}
+            onChange={(v) => onUpdateConfig({ on_timeout_next: v })}
+            label="After wait (no reply)"
+          />
+          <NextNodeRow
+            value={(cfg as { on_reply_next?: string }).on_reply_next ?? ""}
+            allNodes={allNodes}
+            currentKey={node.node_key}
+            onChange={(v) => onUpdateConfig({ on_reply_next: v })}
+            label="If customer replies early (optional)"
+          />
+        </>
+      );
+
+    case "ai_qa":
+      return (
+        <>
+          <TextRow
+            label="Opening Q&A prompt"
+            value={(cfg as { prompt_text?: string }).prompt_text ?? ""}
+            onChange={(v) => onUpdateConfig({ prompt_text: v })}
+            rows={2}
+          />
+          <div>
+            <label className="mb-1 block text-xs text-muted-foreground">
+              Max AI turns before advancing
+            </label>
+            <Input
+              type="number"
+              min={1}
+              max={10}
+              value={String((cfg as { max_turns?: number }).max_turns ?? 3)}
+              onChange={(e) => onUpdateConfig({ max_turns: Number(e.target.value) })}
+              className="bg-muted text-xs"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs text-muted-foreground">
+              Exit keywords (comma-separated)
+            </label>
+            <Input
+              value={
+                Array.isArray((cfg as { exit_keywords?: unknown }).exit_keywords)
+                  ? ((cfg as { exit_keywords: string[] }).exit_keywords).join(", ")
+                  : ""
+              }
+              onChange={(e) =>
+                onUpdateConfig({
+                  exit_keywords: e.target.value
+                    .split(",")
+                    .map((v) => v.trim())
+                    .filter(Boolean),
+                })
+              }
+              placeholder="agent, book visit, human"
+              className="bg-muted text-xs"
+            />
+          </div>
+          <NextNodeRow
+            value={(cfg as { next_node_key?: string }).next_node_key ?? ""}
+            allNodes={allNodes}
+            currentKey={node.node_key}
+            onChange={(v) => onUpdateConfig({ next_node_key: v })}
+            label="After AI Q&A finishes"
+          />
+        </>
+      );
+
     case "handoff":
       return (
         <>

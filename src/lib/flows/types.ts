@@ -208,6 +208,33 @@ export interface SendTemplateNodeConfig {
   next_node_key: string;
 }
 
+export interface MoveDealStageNodeConfig {
+  pipeline_id: string;
+  stage_id: string;
+  next_node_key: string;
+}
+
+export interface WaitNodeConfig {
+  amount: number;
+  unit: "minutes" | "hours" | "days";
+  /** Target node when the wait timer elapses without a customer reply. */
+  on_timeout_next: string;
+  /** Optional target node if the customer replies before the timer elapses. */
+  on_reply_next?: string;
+}
+
+export interface AiQaNodeConfig {
+  /** Opening prompt sent when entering AI Q&A mode. */
+  prompt_text: string;
+  /** Optional extra context hint. */
+  system_hint?: string;
+  /** Max customer Q&A turns before advancing to `next_node_key` (default 3). */
+  max_turns?: number;
+  /** Case-insensitive keywords that exit AI Q&A immediately (e.g., ["agent", "book visit"]). */
+  exit_keywords?: string[];
+  next_node_key: string;
+}
+
 // Terminal nodes carry no config — they just stop the run.
 export type EndNodeConfig = Record<string, never>;
 
@@ -222,8 +249,11 @@ export type FlowNodeConfig =
   | { node_type: "set_tag"; config: SetTagNodeConfig }
   | { node_type: "update_contact_field"; config: UpdateContactFieldNodeConfig }
   | { node_type: "create_deal"; config: CreateDealNodeConfig }
+  | { node_type: "move_deal_stage"; config: MoveDealStageNodeConfig }
   | { node_type: "send_location"; config: SendLocationNodeConfig }
   | { node_type: "send_template"; config: SendTemplateNodeConfig }
+  | { node_type: "wait"; config: WaitNodeConfig }
+  | { node_type: "ai_qa"; config: AiQaNodeConfig }
   | { node_type: "handoff"; config: HandoffNodeConfig }
   | { node_type: "end"; config: EndNodeConfig };
 
@@ -250,7 +280,13 @@ export type FlowTriggerType =
   | "first_inbound_message"
   | "manual"
   | "template_reply"
-  | "ad_referral";
+  | "ad_referral"
+  | "deal_stage_changed";
+
+export interface DealStageChangedTriggerConfig {
+  pipeline_id?: string;
+  stage_id: string;
+}
 
 export interface TemplateReplyTriggerConfig {
   /** Approved Meta template names whose replies trigger this flow. */
@@ -276,7 +312,8 @@ export type FlowTriggerConfig =
   | { trigger_type: "first_inbound_message"; config: FirstInboundTriggerConfig }
   | { trigger_type: "manual"; config: Record<string, never> }
   | { trigger_type: "template_reply"; config: TemplateReplyTriggerConfig }
-  | { trigger_type: "ad_referral"; config: AdReferralTriggerConfig };
+  | { trigger_type: "ad_referral"; config: AdReferralTriggerConfig }
+  | { trigger_type: "deal_stage_changed"; config: DealStageChangedTriggerConfig };
 
 // ============================================================
 // DB-row shapes (read by the engine via supabaseAdmin)
@@ -348,6 +385,7 @@ export interface FlowRunRow {
   reprompt_count: number;
   started_at: string;
   last_advanced_at: string;
+  resume_at?: string | null;
   ended_at: string | null;
   end_reason: string | null;
 }
@@ -474,6 +512,7 @@ export const AUTO_ADVANCING_NODE_TYPES: ReadonlySet<string> = new Set([
   "set_tag",
   "update_contact_field",
   "create_deal",
+  "move_deal_stage",
   "send_location",
   "send_template",
 ]);

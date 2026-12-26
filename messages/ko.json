@@ -1223,7 +1223,8 @@
         "close_conversation": "대화 닫기",
         "send_media": "미디어 보내기",
         "start_flow": "플로우 시작",
-        "set_opt_out": "마케팅 수신 거부 설정"
+        "set_opt_out": "마케팅 수신 거부 설정",
+        "move_deal_stage": "거래 단계 이동"
       },
       "triggers": {
         "new_message_received": {
@@ -1257,6 +1258,10 @@
         "time_based": {
           "label": "시간 기반",
           "hint": "반복 일정에 따라"
+        },
+        "deal_stage_changed": {
+          "label": "거래 단계 변경됨",
+          "description": "거래가 지정된 파이프라인 단계로 이동할 때 실행됩니다"
         }
       },
       "trigger": "트리거",
@@ -1604,6 +1609,18 @@
         "send_template": {
           "label": "템플릿 보내기",
           "blurb": "승인된 Meta WhatsApp 템플릿을 전송합니다"
+        },
+        "move_deal_stage": {
+          "label": "거래 단계 이동",
+          "blurb": "진행 중인 거래를 다른 단계로 이동합니다"
+        },
+        "wait": {
+          "label": "대기 / 지연",
+          "blurb": "플로우를 일시 중지하고 응답 또는 시간 초과에 따라 분기합니다"
+        },
+        "ai_qa": {
+          "label": "AI 질의응답",
+          "blurb": "지식 기반을 사용해 고객 질문에 답변합니다"
         }
       }
     },

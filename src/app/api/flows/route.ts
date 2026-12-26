@@ -90,6 +90,7 @@ export async function POST(request: Request) {
           | 'manual'
           | 'template_reply'
           | 'ad_referral'
+          | 'deal_stage_changed'
         trigger_config?: Record<string, unknown>
         project_id?: string | null
         supersede_active_run?: boolean

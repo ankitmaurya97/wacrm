@@ -19,6 +19,8 @@ import type {
   UpdateContactFieldStepConfig,
   WaitStepConfig,
   CreateDealStepConfig,
+  MoveDealStageStepConfig,
+  DealStageChangedAutomationTriggerConfig,
   AssignConversationStepConfig,
 } from '@/types'
 import { supabaseAdmin } from './admin-client'
@@ -54,6 +56,9 @@ export interface AutomationContext {
   agent_id?: string
   /** Button / list-row id the customer tapped, for interactive_reply. */
   interactive_reply_id?: string
+  /** Pipeline & stage ids, for deal_stage_changed trigger. */
+  pipeline_id?: string
+  stage_id?: string
 }
 
 export interface DispatchInput {
@@ -1067,6 +1072,29 @@ async function runStep(step: AutomationStep, args: ExecuteArgs): Promise<string>
       return 'deal created'
     }
 
+    case 'move_deal_stage': {
+      const cfg = step.step_config as MoveDealStageStepConfig
+      if (!cfg.pipeline_id || !cfg.stage_id) throw new Error(tErr('needsPipelineStage'))
+      if (!args.contactId) throw new Error(tErr('needsContact', { step: 'move_deal_stage' }))
+      const { data: latestDeals } = await db
+        .from('deals')
+        .select('id')
+        .eq('account_id', args.automation.account_id)
+        .eq('contact_id', args.contactId)
+        .eq('pipeline_id', cfg.pipeline_id)
+        .eq('status', 'open')
+        .order('created_at', { ascending: false })
+        .limit(1)
+      const dealId = (latestDeals?.[0] as { id?: string } | undefined)?.id
+      if (!dealId) return 'no open deal found in pipeline'
+      await db
+        .from('deals')
+        .update({ stage_id: cfg.stage_id, updated_at: new Date().toISOString() })
+        .eq('id', dealId)
+        .eq('account_id', args.automation.account_id)
+      return `deal moved to stage ${cfg.stage_id}`
+    }
+
     case 'send_webhook': {
       const cfg = step.step_config as SendWebhookStepConfig
       if (!cfg.url) throw new Error(tErr('needsUrl'))
@@ -1214,6 +1242,13 @@ export function triggerMatches(automation: Automation, ctx: AutomationContext | 
   // Match on the tapped button / list-row id (exact). Lets multi-step
   // menus be chained: automation A sends buttons, automation B fires on
   // the reply id and sends the next step.
+  if (automation.trigger_type === 'deal_stage_changed') {
+    const cfg = automation.trigger_config as unknown as DealStageChangedAutomationTriggerConfig
+    if (!cfg?.stage_id || ctx?.stage_id !== cfg.stage_id) return false
+    if (cfg.pipeline_id && ctx?.pipeline_id !== cfg.pipeline_id) return false
+    return true
+  }
+
   if (automation.trigger_type === 'interactive_reply') {
     const cfg = automation.trigger_config as InteractiveReplyTriggerConfig
     const replyId = ctx?.interactive_reply_id

@@ -119,8 +119,9 @@ export function validateFlowForActivation(
   }
 
   // Per-node rules (Meta limits + dead-end + edge resolution).
+  const byKey = new Map(nodes.map((n) => [n.node_key, n]));
   for (const n of nodes) {
-    issues.push(...validateNode(n, keys));
+    issues.push(...validateNode(n, keys, byKey));
   }
 
   // Reachability — every non-orphan node must be reachable from the
@@ -322,6 +323,19 @@ function validateTrigger(
           "Add at least one Meta Ad ID, a headline keyword, or enable Match Any Ad Referral.",
       });
     }
+  } else if (trigger_type === "deal_stage_changed") {
+    const stageId =
+      typeof trigger_config.stage_id === "string"
+        ? trigger_config.stage_id.trim()
+        : "";
+    if (!stageId) {
+      issues.push({
+        severity: "error",
+        scope: "trigger",
+        field: "trigger_config.stage_id",
+        message: "Select a target pipeline stage for the Deal Stage Changed trigger.",
+      });
+    }
   }
   // first_inbound_message / manual have no config; nothing to validate.
 
@@ -335,6 +349,7 @@ function validateTrigger(
 function validateNode(
   node: NodeInput,
   knownKeys: Set<string>,
+  byKey?: Map<string, NodeInput>,
 ): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
 
@@ -1040,6 +1055,165 @@ function validateNode(
       break;
     }
 
+    case "move_deal_stage": {
+      const cfg = node.config as {
+        pipeline_id?: string;
+        stage_id?: string;
+        next_node_key?: string;
+      };
+      if (!cfg.pipeline_id?.trim()) {
+        issues.push({
+          severity: "error",
+          scope: "node",
+          node_key: node.node_key,
+          field: "pipeline_id",
+          message: "Select a pipeline for Move Deal Stage.",
+        });
+      }
+      if (!cfg.stage_id?.trim()) {
+        issues.push({
+          severity: "error",
+          scope: "node",
+          node_key: node.node_key,
+          field: "stage_id",
+          message: "Select a target stage for Move Deal Stage.",
+        });
+      }
+      if (!cfg.next_node_key) {
+        issues.push({
+          severity: "error",
+          scope: "node",
+          node_key: node.node_key,
+          field: "next_node_key",
+          message: "Connect this node to a next step.",
+        });
+      } else if (!knownKeys.has(cfg.next_node_key)) {
+        issues.push({
+          severity: "error",
+          scope: "node",
+          node_key: node.node_key,
+          field: "next_node_key",
+          message: `Next node "${cfg.next_node_key}" does not exist.`,
+        });
+      }
+      break;
+    }
+
+    case "wait": {
+      const cfg = node.config as {
+        amount?: number;
+        unit?: string;
+        on_timeout_next?: string;
+        on_reply_next?: string;
+      };
+      const amount = Number(cfg.amount);
+      if (!Number.isFinite(amount) || amount <= 0) {
+        issues.push({
+          severity: "error",
+          scope: "node",
+          node_key: node.node_key,
+          field: "amount",
+          message: "Wait duration must be a positive number.",
+        });
+      }
+      if (!["minutes", "hours", "days"].includes(String(cfg.unit))) {
+        issues.push({
+          severity: "error",
+          scope: "node",
+          node_key: node.node_key,
+          field: "unit",
+          message: "Wait unit must be minutes, hours, or days.",
+        });
+      }
+      if (!cfg.on_timeout_next) {
+        issues.push({
+          severity: "error",
+          scope: "node",
+          node_key: node.node_key,
+          field: "on_timeout_next",
+          message: "Connect the After Wait branch to a next step.",
+        });
+      } else if (!knownKeys.has(cfg.on_timeout_next)) {
+        issues.push({
+          severity: "error",
+          scope: "node",
+          node_key: node.node_key,
+          field: "on_timeout_next",
+          message: `After Wait target "${cfg.on_timeout_next}" does not exist.`,
+        });
+      } else {
+        // Meta 24-hour Customer Service Window guardrail:
+        // warn if wait >= 24h flows into a non-template free-form message.
+        const waitHours =
+          cfg.unit === "days"
+            ? amount * 24
+            : cfg.unit === "hours"
+              ? amount
+              : amount / 60;
+        const target = byKey?.get(cfg.on_timeout_next);
+        if (
+          waitHours >= 24 &&
+          target &&
+          ["send_message", "send_buttons", "send_list", "send_media", "send_location"].includes(
+            target.node_type,
+          )
+        ) {
+          issues.push({
+            severity: "warning",
+            scope: "node",
+            node_key: node.node_key,
+            field: "on_timeout_next",
+            message:
+              "Meta 24-hour window guardrail: after waiting ≥ 24 hours, use a Send Template node instead of a free-form message.",
+          });
+        }
+      }
+      if (cfg.on_reply_next && !knownKeys.has(cfg.on_reply_next)) {
+        issues.push({
+          severity: "error",
+          scope: "node",
+          node_key: node.node_key,
+          field: "on_reply_next",
+          message: `On Reply target "${cfg.on_reply_next}" does not exist.`,
+        });
+      }
+      break;
+    }
+
+    case "ai_qa": {
+      const cfg = node.config as {
+        prompt_text?: string;
+        next_node_key?: string;
+      };
+      if (!cfg.prompt_text?.trim()) {
+        issues.push({
+          severity: "error",
+          scope: "node",
+          node_key: node.node_key,
+          field: "prompt_text",
+          message: "Provide an opening prompt for the AI Knowledge Base Q&A node.",
+        });
+      }
+      if (!cfg.next_node_key) {
+        issues.push({
+          severity: "error",
+          scope: "node",
+          node_key: node.node_key,
+          field: "next_node_key",
+          message: "Connect this node to a next step (after AI Q&A finishes).",
+        });
+      } else if (!knownKeys.has(cfg.next_node_key)) {
+        issues.push({
+          severity: "error",
+          scope: "node",
+          node_key: node.node_key,
+          field: "next_node_key",
+          message: `Next node "${cfg.next_node_key}" does not exist.`,
+        });
+      }
+      break;
+    }
+
     case "handoff":
     case "end":
       // Terminal nodes have no outgoing edges; nothing to validate
@@ -1093,10 +1267,22 @@ function outgoingEdges(node: NodeInput): string[] {
     case "set_tag":
     case "update_contact_field":
     case "create_deal":
+    case "move_deal_stage":
     case "send_location":
-    case "send_template": {
+    case "send_template":
+    case "ai_qa": {
       const cfg = node.config as { next_node_key?: string };
       return cfg.next_node_key ? [cfg.next_node_key] : [];
+    }
+    case "wait": {
+      const cfg = node.config as {
+        on_timeout_next?: string;
+        on_reply_next?: string;
+      };
+      const out: string[] = [];
+      if (cfg.on_timeout_next) out.push(cfg.on_timeout_next);
+      if (cfg.on_reply_next) out.push(cfg.on_reply_next);
+      return out;
     }
     case "condition": {
       const cfg = node.config as {

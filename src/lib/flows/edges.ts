@@ -51,8 +51,10 @@ export function deriveCanvasEdges(nodes: BuilderNode[]): CanvasEdge[] {
       case "set_tag":
       case "update_contact_field":
       case "create_deal":
+      case "move_deal_stage":
       case "send_location":
-      case "send_template": {
+      case "send_template":
+      case "ai_qa": {
         const next = (cfg as { next_node_key?: string }).next_node_key;
         if (next && knownKeys.has(next)) {
           edges.push({
@@ -60,6 +62,30 @@ export function deriveCanvasEdges(nodes: BuilderNode[]): CanvasEdge[] {
             source: node.node_key,
             target: next,
             sourceHandle: "next",
+          });
+        }
+        break;
+      }
+
+      case "wait": {
+        const timeoutNext = (cfg as { on_timeout_next?: string }).on_timeout_next;
+        const replyNext = (cfg as { on_reply_next?: string }).on_reply_next;
+        if (timeoutNext && knownKeys.has(timeoutNext)) {
+          edges.push({
+            id: `${node.node_key}--timeout--${timeoutNext}`,
+            source: node.node_key,
+            target: timeoutNext,
+            sourceHandle: "timeout",
+            label: "after wait",
+          });
+        }
+        if (replyNext && knownKeys.has(replyNext)) {
+          edges.push({
+            id: `${node.node_key}--reply--${replyNext}`,
+            source: node.node_key,
+            target: replyNext,
+            sourceHandle: "reply",
+            label: "on reply",
           });
         }
         break;
@@ -185,9 +211,17 @@ export function outgoingSlots(node: BuilderNode): OutgoingSlot[] {
     case "set_tag":
     case "update_contact_field":
     case "create_deal":
+    case "move_deal_stage":
     case "send_location":
     case "send_template":
+    case "ai_qa":
       return [{ id: "next", label: "Next" }];
+
+    case "wait":
+      return [
+        { id: "timeout", label: "After wait" },
+        { id: "reply", label: "On reply" },
+      ];
 
     case "condition":
       return [
@@ -263,9 +297,16 @@ export function applyEdgeConnection(
     case "set_tag":
     case "update_contact_field":
     case "create_deal":
+    case "move_deal_stage":
     case "send_location":
     case "send_template":
+    case "ai_qa":
       if (sourceHandle === "next") return { next_node_key: targetKey };
+      return null;
+
+    case "wait":
+      if (sourceHandle === "timeout") return { on_timeout_next: targetKey };
+      if (sourceHandle === "reply") return { on_reply_next: targetKey };
       return null;
 
     case "condition":
@@ -361,11 +402,25 @@ function patchedConfigWithoutKey(
     case "set_tag":
     case "update_contact_field":
     case "create_deal":
+    case "move_deal_stage":
     case "send_location":
-    case "send_template": {
+    case "send_template":
+    case "ai_qa": {
       const next = (cfg as { next_node_key?: string }).next_node_key;
       if (next !== deletedKey) return null;
       return { ...cfg, next_node_key: "" };
+    }
+
+    case "wait": {
+      const c = cfg as { on_timeout_next?: string; on_reply_next?: string };
+      const timeoutMatch = c.on_timeout_next === deletedKey;
+      const replyMatch = c.on_reply_next === deletedKey;
+      if (!timeoutMatch && !replyMatch) return null;
+      return {
+        ...cfg,
+        ...(timeoutMatch ? { on_timeout_next: "" } : {}),
+        ...(replyMatch ? { on_reply_next: "" } : {}),
+      };
     }
 
     case "condition": {

@@ -1,6 +1,7 @@
 import {
   sendInteractiveButtons,
   sendInteractiveList,
+  sendLocationMessage,
   sendMediaMessage,
   sendTextMessage,
   type InteractiveButton,
@@ -188,6 +189,53 @@ export async function engineSendMedia(
           status: 'sent',
         },
         lastMessageText: preview,
+      }
+    },
+  )
+}
+
+export interface SendLocationEngineArgs {
+  accountId: string
+  userId: string
+  conversationId: string
+  contactId: string
+  latitude: number
+  longitude: number
+  name?: string
+  address?: string
+}
+
+/**
+ * Send a native WhatsApp Location Pin from the Flows engine
+ * (e.g., property site visit directions).
+ */
+export async function engineSendLocation(
+  args: SendLocationEngineArgs,
+): Promise<{ whatsapp_message_id: string }> {
+  return engineSendBase(
+    args,
+    ({ phoneNumberId, accessToken }, phone) =>
+      sendLocationMessage({
+        phoneNumberId,
+        accessToken,
+        to: phone,
+        latitude: args.latitude,
+        longitude: args.longitude,
+        name: args.name,
+        address: args.address,
+      }),
+    (waMessageId) => {
+      const label = [args.name?.trim(), args.address?.trim()]
+        .filter(Boolean)
+        .join(' — ') || `${args.latitude}, ${args.longitude}`
+      return {
+        row: {
+          content_type: 'location',
+          content_text: label,
+          message_id: waMessageId,
+          status: 'sent',
+        },
+        lastMessageText: `📍 ${label}`,
       }
     },
   )

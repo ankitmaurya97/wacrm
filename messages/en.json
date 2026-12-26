@@ -1588,6 +1588,22 @@
         "end": {
           "label": "End",
           "blurb": "Ends the flow"
+        },
+        "update_contact_field": {
+          "label": "Update contact field",
+          "blurb": "Writes a value to a contact or custom field"
+        },
+        "create_deal": {
+          "label": "Create deal",
+          "blurb": "Creates a pipeline deal for this lead"
+        },
+        "send_location": {
+          "label": "Send location",
+          "blurb": "Sends a WhatsApp map pin for site visits"
+        },
+        "send_template": {
+          "label": "Send template",
+          "blurb": "Sends an approved Meta WhatsApp template"
         }
       }
     },

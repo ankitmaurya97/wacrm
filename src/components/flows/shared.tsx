@@ -17,13 +17,17 @@
  */
 
 import {
+  Briefcase,
+  FileText,
   Flag,
   GitFork,
   Inbox,
   ListChecks,
   ListPlus,
+  MapPin,
   MessageCircle,
   Paperclip,
+  PencilLine,
   PlayCircle,
   Tag,
   UserPlus,
@@ -46,9 +50,13 @@ export type NodeType =
   | 'send_buttons'
   | 'send_list'
   | 'send_media'
+  | 'send_location'
+  | 'send_template'
   | 'collect_input'
   | 'condition'
   | 'set_tag'
+  | 'update_contact_field'
+  | 'create_deal'
   | 'handoff'
   | 'end';
 
@@ -127,6 +135,18 @@ export const NODE_META: Record<
     color: 'text-cyan-400',
     category: 'messaging',
   },
+  send_location: {
+    slugSeed: 'Send location',
+    icon: MapPin,
+    color: 'text-emerald-400',
+    category: 'messaging',
+  },
+  send_template: {
+    slugSeed: 'Send template',
+    icon: FileText,
+    color: 'text-violet-400',
+    category: 'messaging',
+  },
   collect_input: {
     slugSeed: 'Collect input',
     icon: Inbox,
@@ -143,6 +163,18 @@ export const NODE_META: Record<
     slugSeed: 'Tag contact',
     icon: Tag,
     color: 'text-pink-400',
+    category: 'logic',
+  },
+  update_contact_field: {
+    slugSeed: 'Update field',
+    icon: PencilLine,
+    color: 'text-sky-400',
+    category: 'logic',
+  },
+  create_deal: {
+    slugSeed: 'Create deal',
+    icon: Briefcase,
+    color: 'text-amber-400',
     category: 'logic',
   },
   handoff: {
@@ -192,9 +224,13 @@ const NODE_HUE: Record<NodeType, { l: number; c: number; h: number }> = {
   send_buttons: { l: 0.62, c: 0.16, h: 254 }, // cobalt
   send_list: { l: 0.62, c: 0.15, h: 277 }, // indigo
   send_media: { l: 0.65, c: 0.12, h: 210 }, // sky
+  send_location: { l: 0.63, c: 0.14, h: 150 }, // green pin
+  send_template: { l: 0.62, c: 0.16, h: 305 }, // purple template
   collect_input: { l: 0.65, c: 0.1, h: 185 }, // teal — capture
   condition: { l: 0.72, c: 0.15, h: 65 }, // amber — a fork in the road
   set_tag: { l: 0.65, c: 0.15, h: 350 }, // pink
+  update_contact_field: { l: 0.64, c: 0.13, h: 225 }, // blue CRM write
+  create_deal: { l: 0.68, c: 0.16, h: 80 }, // gold pipeline deal
   handoff: { l: 0.65, c: 0.17, h: 16 }, // rose — hands off
   end: { l: 0.55, c: 0.01, h: 260 }, // neutral grey — terminal
 };
@@ -409,6 +445,24 @@ export function summarizeNode(
       return tagId
         ? t ? t('tagPicked', { mode, tag: tagId.slice(0, 8) }) : `${mode} tag ${tagId.slice(0, 8)}…`
         : t ? t('tagNone', { mode }) : `${mode} tag (none picked)`;
+    }
+    case 'update_contact_field': {
+      const field = typeof cfg.field === 'string' ? cfg.field : '';
+      const val = typeof cfg.value === 'string' ? cfg.value : '';
+      return field ? `${field} = ${truncate(val || '…', 30)}` : null;
+    }
+    case 'create_deal': {
+      const title = typeof cfg.title === 'string' ? cfg.title : '';
+      return title ? `Deal: ${truncate(title, 40)}` : 'Create pipeline deal';
+    }
+    case 'send_location': {
+      const name = typeof cfg.name === 'string' ? cfg.name : '';
+      const addr = typeof cfg.address === 'string' ? cfg.address : '';
+      return name || addr ? `📍 ${truncate(name || addr, 45)}` : 'Send location pin';
+    }
+    case 'send_template': {
+      const name = typeof cfg.template_name === 'string' ? cfg.template_name : '';
+      return name ? `Template: ${name}` : 'Select template';
     }
     case 'handoff': {
       const note = typeof cfg.note === 'string' ? cfg.note : '';

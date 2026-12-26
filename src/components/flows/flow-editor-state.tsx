@@ -206,6 +206,14 @@ export function defaultConfigFor(type: NodeType): Record<string, unknown> {
       };
     case "set_tag":
       return { mode: "add", tag_id: "", next_node_key: "" };
+    case "update_contact_field":
+      return { field: "name", value: "", next_node_key: "" };
+    case "create_deal":
+      return { pipeline_id: "", stage_id: "", title: "", value_expr: "", next_node_key: "" };
+    case "send_location":
+      return { latitude: 0, longitude: 0, name: "", address: "", next_node_key: "" };
+    case "send_template":
+      return { template_name: "", language: "en_US", variables: {}, header_media_url: "", next_node_key: "" };
     case "handoff":
       return { note: "" };
     case "end":

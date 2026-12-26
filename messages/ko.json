@@ -1588,6 +1588,22 @@
         "end": {
           "label": "종료",
           "blurb": "플로우를 종료합니다"
+        },
+        "update_contact_field": {
+          "label": "연락처 필드 업데이트",
+          "blurb": "연락처 또는 사용자 지정 필드에 값을 저장합니다"
+        },
+        "create_deal": {
+          "label": "거래 생성",
+          "blurb": "이 리드에 대한 파이프라인 거래를 생성합니다"
+        },
+        "send_location": {
+          "label": "위치 보내기",
+          "blurb": "WhatsApp 지도 핀을 전송합니다"
+        },
+        "send_template": {
+          "label": "템플릿 보내기",
+          "blurb": "승인된 Meta WhatsApp 템플릿을 전송합니다"
         }
       }
     },

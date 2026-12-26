@@ -862,6 +862,184 @@ function validateNode(
       break;
     }
 
+    case "update_contact_field": {
+      const cfg = node.config as {
+        field?: string;
+        value?: string;
+        next_node_key?: string;
+      };
+      if (!cfg.field?.trim()) {
+        issues.push({
+          severity: "error",
+          scope: "node",
+          node_key: node.node_key,
+          field: "field",
+          message: "Select a contact field to update.",
+        });
+      }
+      if (!cfg.value?.trim()) {
+        issues.push({
+          severity: "error",
+          scope: "node",
+          node_key: node.node_key,
+          field: "value",
+          message: "Provide a value (or {{vars.X}} expression) to write.",
+        });
+      }
+      if (!cfg.next_node_key) {
+        issues.push({
+          severity: "error",
+          scope: "node",
+          node_key: node.node_key,
+          field: "next_node_key",
+          message: "Connect this node to a next step.",
+        });
+      } else if (!knownKeys.has(cfg.next_node_key)) {
+        issues.push({
+          severity: "error",
+          scope: "node",
+          node_key: node.node_key,
+          field: "next_node_key",
+          message: `Next node "${cfg.next_node_key}" does not exist.`,
+        });
+      }
+      break;
+    }
+
+    case "create_deal": {
+      const cfg = node.config as {
+        pipeline_id?: string;
+        stage_id?: string;
+        title?: string;
+        next_node_key?: string;
+      };
+      if (!cfg.pipeline_id?.trim()) {
+        issues.push({
+          severity: "error",
+          scope: "node",
+          node_key: node.node_key,
+          field: "pipeline_id",
+          message: "Select a pipeline for the new deal.",
+        });
+      }
+      if (!cfg.stage_id?.trim()) {
+        issues.push({
+          severity: "error",
+          scope: "node",
+          node_key: node.node_key,
+          field: "stage_id",
+          message: "Select a stage for the new deal.",
+        });
+      }
+      if (!cfg.title?.trim()) {
+        issues.push({
+          severity: "error",
+          scope: "node",
+          node_key: node.node_key,
+          field: "title",
+          message: "Deal title is required.",
+        });
+      }
+      if (!cfg.next_node_key) {
+        issues.push({
+          severity: "error",
+          scope: "node",
+          node_key: node.node_key,
+          field: "next_node_key",
+          message: "Connect this node to a next step.",
+        });
+      } else if (!knownKeys.has(cfg.next_node_key)) {
+        issues.push({
+          severity: "error",
+          scope: "node",
+          node_key: node.node_key,
+          field: "next_node_key",
+          message: `Next node "${cfg.next_node_key}" does not exist.`,
+        });
+      }
+      break;
+    }
+
+    case "send_location": {
+      const cfg = node.config as {
+        latitude?: number;
+        longitude?: number;
+        next_node_key?: string;
+      };
+      const lat = Number(cfg.latitude);
+      const lng = Number(cfg.longitude);
+      if (!Number.isFinite(lat) || lat < -90 || lat > 90) {
+        issues.push({
+          severity: "error",
+          scope: "node",
+          node_key: node.node_key,
+          field: "latitude",
+          message: "Latitude must be a valid number between -90 and 90.",
+        });
+      }
+      if (!Number.isFinite(lng) || lng < -180 || lng > 180) {
+        issues.push({
+          severity: "error",
+          scope: "node",
+          node_key: node.node_key,
+          field: "longitude",
+          message: "Longitude must be a valid number between -180 and 180.",
+        });
+      }
+      if (!cfg.next_node_key) {
+        issues.push({
+          severity: "error",
+          scope: "node",
+          node_key: node.node_key,
+          field: "next_node_key",
+          message: "Connect this node to a next step.",
+        });
+      } else if (!knownKeys.has(cfg.next_node_key)) {
+        issues.push({
+          severity: "error",
+          scope: "node",
+          node_key: node.node_key,
+          field: "next_node_key",
+          message: `Next node "${cfg.next_node_key}" does not exist.`,
+        });
+      }
+      break;
+    }
+
+    case "send_template": {
+      const cfg = node.config as {
+        template_name?: string;
+        next_node_key?: string;
+      };
+      if (!cfg.template_name?.trim()) {
+        issues.push({
+          severity: "error",
+          scope: "node",
+          node_key: node.node_key,
+          field: "template_name",
+          message: "Select an approved WhatsApp template name.",
+        });
+      }
+      if (!cfg.next_node_key) {
+        issues.push({
+          severity: "error",
+          scope: "node",
+          node_key: node.node_key,
+          field: "next_node_key",
+          message: "Connect this node to a next step.",
+        });
+      } else if (!knownKeys.has(cfg.next_node_key)) {
+        issues.push({
+          severity: "error",
+          scope: "node",
+          node_key: node.node_key,
+          field: "next_node_key",
+          message: `Next node "${cfg.next_node_key}" does not exist.`,
+        });
+      }
+      break;
+    }
+
     case "handoff":
     case "end":
       // Terminal nodes have no outgoing edges; nothing to validate
@@ -912,7 +1090,11 @@ function outgoingEdges(node: NodeInput): string[] {
     case "send_message":
     case "send_media":
     case "collect_input":
-    case "set_tag": {
+    case "set_tag":
+    case "update_contact_field":
+    case "create_deal":
+    case "send_location":
+    case "send_template": {
       const cfg = node.config as { next_node_key?: string };
       return cfg.next_node_key ? [cfg.next_node_key] : [];
     }

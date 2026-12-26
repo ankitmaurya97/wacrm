@@ -501,6 +501,49 @@ export async function sendTextMessage(
   })
 }
 
+export interface SendLocationMessageArgs {
+  phoneNumberId: string
+  accessToken: string
+  to: string
+  latitude: number
+  longitude: number
+  name?: string
+  address?: string
+  contextMessageId?: string
+}
+
+export async function sendLocationMessage(
+  args: SendLocationMessageArgs
+): Promise<MetaSendResult> {
+  const {
+    phoneNumberId,
+    accessToken,
+    to,
+    latitude,
+    longitude,
+    name,
+    address,
+    contextMessageId,
+  } = args
+  if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90) {
+    throw new Error('Location latitude must be between -90 and 90')
+  }
+  if (!Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
+    throw new Error('Location longitude must be between -180 and 180')
+  }
+  const payload: Record<string, unknown> = { latitude, longitude }
+  if (name?.trim()) payload.name = name.trim()
+  if (address?.trim()) payload.address = address.trim()
+  return postMessage({
+    phoneNumberId,
+    accessToken,
+    to,
+    type: 'location',
+    payload,
+    contextMessageId,
+  })
+}
+
 export type MediaKind = 'image' | 'video' | 'document' | 'audio'
 
 export interface SendMediaMessageArgs {

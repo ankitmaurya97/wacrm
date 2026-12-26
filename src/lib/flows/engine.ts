@@ -36,9 +36,12 @@ import { supabaseAdmin } from "./admin-client";
 import {
   engineSendInteractiveButtons,
   engineSendInteractiveList,
+  engineSendLocation,
   engineSendMedia,
   engineSendText,
 } from "./meta-send";
+import { engineSendTemplate } from "@/lib/automations/meta-send";
+import { pickNextRoundRobinAgent } from "@/lib/auth/round-robin";
 import { decideFallback, resolveFallbackPolicy } from "./fallback";
 import { addContactTagAndDispatch } from "@/lib/contacts/tag-events";
 import { removeContactTag } from "@/lib/contacts/tag-write";
@@ -47,6 +50,7 @@ import {
   type AdReferralTriggerConfig,
   type CollectInputNodeConfig,
   type ConditionNodeConfig,
+  type CreateDealNodeConfig,
   type DispatchInboundInput,
   type DispatchInboundResult,
   type FlowNodeRow,
@@ -57,12 +61,15 @@ import {
   type ParsedInbound,
   type SendButtonsNodeConfig,
   type SendListNodeConfig,
+  type SendLocationNodeConfig,
   type SendMediaNodeConfig,
   type SendMessageNodeConfig,
+  type SendTemplateNodeConfig,
   type SetTagNodeConfig,
   type StartNodeConfig,
   type KeywordTriggerConfig,
   type TemplateReplyTriggerConfig,
+  type UpdateContactFieldNodeConfig,
   AUTO_ADVANCING_NODE_TYPES,
   MAX_NODES_PER_ADVANCE,
 } from "./types";
@@ -188,6 +195,53 @@ export function matchesAdReferralTrigger(
   }
 
   return false;
+}
+
+/**
+ * Runtime validator for `collect_input` replies. Exported pure for unit testing.
+ */
+export function validateCollectedInput(
+  raw: string,
+  cfg: Pick<CollectInputNodeConfig, "validation" | "regex">,
+): boolean {
+  const value = raw.trim();
+  if (!value) return false;
+  switch (cfg.validation ?? "any") {
+    case "any":
+      return true;
+    case "email":
+      return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+    case "phone": {
+      const digits = value.replace(/[\s().+-]/g, "");
+      return /^\d{7,15}$/.test(digits);
+    }
+    case "number": {
+      const cleaned = value.replace(/[,\s₹$€£]/g, "");
+      return cleaned.length > 0 && Number.isFinite(Number(cleaned));
+    }
+    case "date": {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return !Number.isNaN(Date.parse(value));
+      if (/^\d{1,2}[/-]\d{1,2}[/-]\d{2,4}$/.test(value)) return true;
+      return !Number.isNaN(Date.parse(value));
+    }
+    case "regex": {
+      if (!cfg.regex) return true;
+      try {
+        return new RegExp(cfg.regex).test(value);
+      } catch {
+        return false;
+      }
+    }
+    default:
+      return true;
+  }
+}
+
+export function parseNumericValue(raw: string | undefined): number {
+  if (!raw) return 0;
+  const cleaned = raw.replace(/[,\s₹$€£]/g, "");
+  const n = Number(cleaned);
+  return Number.isFinite(n) && n >= 0 ? n : 0;
 }
 
 /**
@@ -604,7 +658,11 @@ async function executeHandoff(
     status: "pending",
     updated_at: new Date().toISOString(),
   };
-  if (cfg.assign_to) convUpdate.assigned_agent_id = cfg.assign_to;
+  let resolvedAssignee: string | null = cfg.assign_to ?? null;
+  if (cfg.assign_to === "round_robin") {
+    resolvedAssignee = await pickNextRoundRobinAgent(db, run.account_id);
+  }
+  if (resolvedAssignee) convUpdate.assigned_agent_id = resolvedAssignee;
   if (run.conversation_id) {
     await db
       .from("conversations")
@@ -612,10 +670,45 @@ async function executeHandoff(
       .eq("id", run.conversation_id);
   }
   await logEvent(db, run.id, "handoff", node.node_key, {
-    note: cfg.note ?? null,
-    assigned_to: cfg.assign_to ?? null,
+    note: cfg.note ? interpolateVars(cfg.note, run.vars) : null,
+    assigned_to: resolvedAssignee,
   });
   await endRun(db, run.id, "handed_off", "handoff_node");
+}
+
+async function writeContactField(
+  db: AdminClient,
+  accountId: string,
+  contactId: string,
+  field: string,
+  value: string,
+): Promise<void> {
+  if (!field.trim()) return;
+  if (field.startsWith("custom:")) {
+    const customFieldId = field.slice("custom:".length);
+    if (!customFieldId) return;
+    const { data: def } = await db
+      .from("custom_fields")
+      .select("id")
+      .eq("id", customFieldId)
+      .eq("account_id", accountId)
+      .maybeSingle();
+    if (!def) return;
+    await db
+      .from("contact_custom_values")
+      .upsert(
+        { contact_id: contactId, custom_field_id: customFieldId, value },
+        { onConflict: "contact_id,custom_field_id" },
+      );
+    return;
+  }
+  const allowed = new Set(["name", "email", "company"]);
+  if (!allowed.has(field)) return;
+  await db
+    .from("contacts")
+    .update({ [field]: value, updated_at: new Date().toISOString() })
+    .eq("id", contactId)
+    .eq("account_id", accountId);
 }
 
 /**
@@ -912,6 +1005,123 @@ async function advanceFromNodeKey(
           reason: "set_tag_failed",
           detail: err instanceof Error ? err.message : String(err),
         });
+      }
+      currentKey = cfg.next_node_key;
+      continue;
+    }
+    if (node.node_type === "update_contact_field") {
+      const cfg = node.config as unknown as UpdateContactFieldNodeConfig;
+      try {
+        const value = interpolateVars(cfg.value ?? "", run.vars);
+        await writeContactField(
+          db,
+          run.account_id,
+          run.contact_id!,
+          cfg.field,
+          value,
+        );
+      } catch (err) {
+        await logEvent(db, run.id, "error", node.node_key, {
+          reason: "update_contact_field_failed",
+          detail: err instanceof Error ? err.message : String(err),
+        });
+      }
+      currentKey = cfg.next_node_key;
+      continue;
+    }
+    if (node.node_type === "create_deal") {
+      const cfg = node.config as unknown as CreateDealNodeConfig;
+      try {
+        const { data: acct } = await db
+          .from("accounts")
+          .select("default_currency")
+          .eq("id", run.account_id)
+          .maybeSingle();
+        const title = interpolateVars(cfg.title ?? "", run.vars).trim() || "New Lead";
+        const value = cfg.value_expr
+          ? parseNumericValue(interpolateVars(cfg.value_expr, run.vars))
+          : 0;
+        await db.from("deals").insert({
+          account_id: run.account_id,
+          user_id: run.user_id,
+          pipeline_id: cfg.pipeline_id,
+          stage_id: cfg.stage_id,
+          contact_id: run.contact_id,
+          title,
+          value,
+          currency: (acct as { default_currency?: string } | null)?.default_currency ?? "USD",
+          status: "open",
+        });
+      } catch (err) {
+        await logEvent(db, run.id, "error", node.node_key, {
+          reason: "create_deal_failed",
+          detail: err instanceof Error ? err.message : String(err),
+        });
+      }
+      currentKey = cfg.next_node_key;
+      continue;
+    }
+    if (node.node_type === "send_location") {
+      const cfg = node.config as unknown as SendLocationNodeConfig;
+      try {
+        const { whatsapp_message_id } = await engineSendLocation({
+          accountId: run.account_id,
+          userId: run.user_id,
+          conversationId: run.conversation_id!,
+          contactId: run.contact_id!,
+          latitude: Number(cfg.latitude),
+          longitude: Number(cfg.longitude),
+          name: cfg.name ? interpolateVars(cfg.name, run.vars) : undefined,
+          address: cfg.address ? interpolateVars(cfg.address, run.vars) : undefined,
+        });
+        await logEvent(db, run.id, "message_sent", node.node_key, {
+          node_type: "send_location",
+          whatsapp_message_id,
+        });
+      } catch (err) {
+        await logEvent(db, run.id, "error", node.node_key, {
+          reason: "send_location_failed",
+          detail: err instanceof Error ? err.message : String(err),
+        });
+        await endRun(db, run.id, "failed", "send_location_failed");
+        return { outcome: "completed" };
+      }
+      currentKey = cfg.next_node_key;
+      continue;
+    }
+    if (node.node_type === "send_template") {
+      const cfg = node.config as unknown as SendTemplateNodeConfig;
+      try {
+        const params = cfg.variables
+          ? Object.keys(cfg.variables)
+              .sort((a, b) => Number(a) - Number(b))
+              .map((k) => interpolateVars(String(cfg.variables![k]), run.vars))
+          : [];
+        const headerMediaUrl = cfg.header_media_url
+          ? interpolateVars(cfg.header_media_url, run.vars).trim() || undefined
+          : undefined;
+        const { whatsapp_message_id } = await engineSendTemplate({
+          accountId: run.account_id,
+          userId: run.user_id,
+          conversationId: run.conversation_id!,
+          contactId: run.contact_id!,
+          templateName: cfg.template_name,
+          language: cfg.language,
+          params,
+          headerMediaUrl,
+        });
+        await logEvent(db, run.id, "message_sent", node.node_key, {
+          node_type: "send_template",
+          template_name: cfg.template_name,
+          whatsapp_message_id,
+        });
+      } catch (err) {
+        await logEvent(db, run.id, "error", node.node_key, {
+          reason: "send_template_failed",
+          detail: err instanceof Error ? err.message : String(err),
+        });
+        await endRun(db, run.id, "failed", "send_template_failed");
+        return { outcome: "completed" };
       }
       currentKey = cfg.next_node_key;
       continue;
@@ -1244,12 +1454,33 @@ async function handleReplyForActiveRun(
   ) {
     const cfg = currentNode.config as unknown as CollectInputNodeConfig;
     const captured = message.text.trim();
-    if (captured.length > 0 && cfg.var_key && cfg.next_node_key) {
+    if (
+      captured.length > 0 &&
+      cfg.var_key &&
+      cfg.next_node_key &&
+      validateCollectedInput(captured, cfg)
+    ) {
       const newVars = { ...run.vars, [cfg.var_key]: captured };
       if (!(await claimReplyTransition(db, run, cfg.next_node_key, { vars: newVars }))) {
         return lostReplyRace(db, run, currentNode.node_key);
       }
       run.vars = newVars;
+      if (cfg.save_to_field && run.contact_id) {
+        try {
+          await writeContactField(
+            db,
+            run.account_id,
+            run.contact_id,
+            cfg.save_to_field,
+            captured,
+          );
+        } catch (err) {
+          await logEvent(db, run.id, "error", currentNode.node_key, {
+            reason: "collect_input_save_field_failed",
+            detail: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
       await logEvent(db, run.id, "node_entered", currentNode.node_key, {
         captured_key: cfg.var_key,
         captured_length: captured.length,
@@ -1315,15 +1546,18 @@ async function handleReplyForActiveRun(
       } else if (currentNode.node_type === "send_list") {
         await sendListAndSuspend(db, run, currentNode);
       } else if (currentNode.node_type === "collect_input") {
-        // Customer typed something we couldn't accept (empty after trim,
-        // or var_key missing — rare). Re-send the prompt so they try again.
+        // Customer typed something that failed validation (or empty).
+        // Send the custom retry_prompt if authored, else re-send prompt_text.
         const cfg = currentNode.config as unknown as CollectInputNodeConfig;
+        const retryText = cfg.retry_prompt?.trim()
+          ? interpolateVars(cfg.retry_prompt, run.vars)
+          : interpolateVars(cfg.prompt_text, run.vars);
         await engineSendText({
           accountId: run.account_id,
           userId: run.user_id,
           conversationId: run.conversation_id!,
           contactId: run.contact_id!,
-          text: interpolateVars(cfg.prompt_text, run.vars),
+          text: retryText,
         });
       }
     } catch (err) {

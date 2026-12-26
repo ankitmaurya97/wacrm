@@ -1588,6 +1588,22 @@
         "end": {
           "label": "Fin",
           "blurb": "Termina el flujo"
+        },
+        "update_contact_field": {
+          "label": "Actualizar campo",
+          "blurb": "Guarda un valor en el contacto o campo personalizado"
+        },
+        "create_deal": {
+          "label": "Crear negocio",
+          "blurb": "Crea un negocio en el embudo para este contacto"
+        },
+        "send_location": {
+          "label": "Enviar ubicación",
+          "blurb": "Envía un pin de mapa por WhatsApp"
+        },
+        "send_template": {
+          "label": "Enviar plantilla",
+          "blurb": "Envía una plantilla aprobada de Meta WhatsApp"
         }
       }
     },

@@ -102,20 +102,12 @@ export interface HandoffNodeConfig {
   note?: string;
   /**
    * Optional agent user_id to assign on the conversation when this
-   * node fires. Leave unset to flip the status without assignment.
+   * node fires, or `'round_robin'` to assign via fair round-robin.
+   * Leave unset to flip the status without assignment.
    */
   assign_to?: string;
 }
 
-/**
- * Captures the customer's next free-text reply into
- * `flow_runs.vars[var_key]`, then advances.
- *
- * v1.5 ships without runtime validation (`validation` is accepted on
- * the config for forward compat but ignored by the runner); the
- * builder still surfaces the field so users can author flows that
- * v2 will start enforcing.
- */
 export interface CollectInputNodeConfig {
   /** Prompt text sent to the customer before they reply. */
   prompt_text: string;
@@ -125,13 +117,18 @@ export interface CollectInputNodeConfig {
    * `condition` nodes and `handoff` notes via interpolation.
    */
   var_key: string;
-  /**
-   * Reserved for v2. Accepted on the config but ignored by the v1.5
-   * runner — captures any non-empty text.
-   */
-  validation?: "any" | "email" | "phone" | "regex";
+  /** Runtime validation enforced on the customer's reply. */
+  validation?: "any" | "email" | "phone" | "number" | "date" | "regex";
   /** Used only when `validation === 'regex'`. */
   regex?: string;
+  /** Optional custom retry prompt sent when validation fails. */
+  retry_prompt?: string;
+  /**
+   * Optional permanent CRM target (`name` | `email` | `company` |
+   * `custom:<custom_field_id>`) to persist the captured answer onto
+   * the contact record automatically.
+   */
+  save_to_field?: string;
   /** Node to advance to after capture. */
   next_node_key: string;
 }
@@ -173,17 +170,47 @@ export interface SetTagNodeConfig {
   next_node_key: string;
 }
 
+export interface UpdateContactFieldNodeConfig {
+  /** Built-in contact column (`name` | `email` | `company`) or `custom:<custom_field_id>`. */
+  field: string;
+  /** Supports `{{vars.*}}` interpolation. */
+  value: string;
+  next_node_key: string;
+}
+
+export interface CreateDealNodeConfig {
+  pipeline_id: string;
+  stage_id: string;
+  /** Deal title; supports `{{vars.*}}` interpolation. */
+  title: string;
+  /** Optional numeric string or `{{vars.budget}}` expression. */
+  value_expr?: string;
+  next_node_key: string;
+}
+
+export interface SendLocationNodeConfig {
+  latitude: number;
+  longitude: number;
+  /** Optional place / project name; supports `{{vars.*}}` interpolation. */
+  name?: string;
+  /** Optional street address; supports `{{vars.*}}` interpolation. */
+  address?: string;
+  next_node_key: string;
+}
+
+export interface SendTemplateNodeConfig {
+  template_name: string;
+  language?: string;
+  /** Positional template body variables (`"1"`, `"2"`, …); supports `{{vars.*}}`. */
+  variables?: Record<string, string>;
+  /** Optional header media URL (PDF brochure / project image); supports `{{vars.*}}`. */
+  header_media_url?: string;
+  next_node_key: string;
+}
+
 // Terminal nodes carry no config — they just stop the run.
 export type EndNodeConfig = Record<string, never>;
 
-/**
- * Total union — every concrete node_type the v1 engine understands.
- * Add new node types here and the engine's switch will flag missing
- * cases via TypeScript's exhaustiveness check.
- *
- * v1.5+ additions (collect_input, condition, set_tag, http_fetch) will
- * extend this union — out-of-scope for the v1 engine PR.
- */
 export type FlowNodeConfig =
   | { node_type: "start"; config: StartNodeConfig }
   | { node_type: "send_message"; config: SendMessageNodeConfig }
@@ -193,6 +220,10 @@ export type FlowNodeConfig =
   | { node_type: "collect_input"; config: CollectInputNodeConfig }
   | { node_type: "condition"; config: ConditionNodeConfig }
   | { node_type: "set_tag"; config: SetTagNodeConfig }
+  | { node_type: "update_contact_field"; config: UpdateContactFieldNodeConfig }
+  | { node_type: "create_deal"; config: CreateDealNodeConfig }
+  | { node_type: "send_location"; config: SendLocationNodeConfig }
+  | { node_type: "send_template"; config: SendTemplateNodeConfig }
   | { node_type: "handoff"; config: HandoffNodeConfig }
   | { node_type: "end"; config: EndNodeConfig };
 
@@ -441,6 +472,10 @@ export const AUTO_ADVANCING_NODE_TYPES: ReadonlySet<string> = new Set([
   "send_media",
   "condition",
   "set_tag",
+  "update_contact_field",
+  "create_deal",
+  "send_location",
+  "send_template",
 ]);
 
 export const MAX_NODES_PER_ADVANCE = 25;

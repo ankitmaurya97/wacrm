@@ -164,6 +164,58 @@ export function NodeConfigForm({
               .
             </p>
           </div>
+          <div>
+            <label className="mb-1 block text-xs text-muted-foreground">
+              Validation
+            </label>
+            <select
+              value={(cfg as { validation?: string }).validation ?? "any"}
+              onChange={(e) => onUpdateConfig({ validation: e.target.value })}
+              className="w-full rounded-md border border-border bg-muted px-2 py-1.5 text-xs text-foreground"
+            >
+              <option value="any">Any non-empty text</option>
+              <option value="email">Email address</option>
+              <option value="phone">Phone number</option>
+              <option value="number">Number / Budget</option>
+              <option value="date">Date (e.g. site visit date)</option>
+              <option value="regex">Custom RegEx</option>
+            </select>
+          </div>
+          {(cfg as { validation?: string }).validation === "regex" && (
+            <div>
+              <label className="mb-1 block text-xs text-muted-foreground">
+                RegEx pattern
+              </label>
+              <Input
+                value={(cfg as { regex?: string }).regex ?? ""}
+                onChange={(e) => onUpdateConfig({ regex: e.target.value })}
+                placeholder="^[0-9]+$"
+                className="bg-muted font-mono text-xs"
+              />
+            </div>
+          )}
+          <div>
+            <label className="mb-1 block text-xs text-muted-foreground">
+              Retry prompt on invalid input (optional)
+            </label>
+            <Input
+              value={(cfg as { retry_prompt?: string }).retry_prompt ?? ""}
+              onChange={(e) => onUpdateConfig({ retry_prompt: e.target.value })}
+              placeholder="Please enter a valid response."
+              className="bg-muted text-xs"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs text-muted-foreground">
+              Save directly to Contact field (optional)
+            </label>
+            <Input
+              value={(cfg as { save_to_field?: string }).save_to_field ?? ""}
+              onChange={(e) => onUpdateConfig({ save_to_field: e.target.value })}
+              placeholder="name, email, company, or custom:<field_uuid>"
+              className="bg-muted font-mono text-xs"
+            />
+          </div>
           <NextNodeRow
             value={(cfg as { next_node_key?: string }).next_node_key ?? ""}
             allNodes={allNodes}
@@ -196,14 +248,230 @@ export function NodeConfigForm({
         />
       );
 
+    case "update_contact_field":
+      return (
+        <>
+          <div>
+            <label className="mb-1 block text-xs text-muted-foreground">
+              Contact field (name, email, company, or custom:&lt;field_id&gt;)
+            </label>
+            <Input
+              value={(cfg as { field?: string }).field ?? "name"}
+              onChange={(e) => onUpdateConfig({ field: e.target.value })}
+              placeholder="custom:<field_uuid>"
+              className="bg-muted font-mono text-xs"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs text-muted-foreground">
+              Value (supports {"{{vars.X}}"})
+            </label>
+            <Input
+              value={(cfg as { value?: string }).value ?? ""}
+              onChange={(e) => onUpdateConfig({ value: e.target.value })}
+              placeholder="{{vars.budget}}"
+              className="bg-muted text-xs"
+            />
+          </div>
+          <NextNodeRow
+            value={(cfg as { next_node_key?: string }).next_node_key ?? ""}
+            allNodes={allNodes}
+            currentKey={node.node_key}
+            onChange={(v) => onUpdateConfig({ next_node_key: v })}
+            label={t("nextStep")}
+          />
+        </>
+      );
+
+    case "create_deal":
+      return (
+        <>
+          <div>
+            <label className="mb-1 block text-xs text-muted-foreground">
+              Pipeline ID
+            </label>
+            <Input
+              value={(cfg as { pipeline_id?: string }).pipeline_id ?? ""}
+              onChange={(e) => onUpdateConfig({ pipeline_id: e.target.value })}
+              placeholder="Pipeline UUID"
+              className="bg-muted font-mono text-xs"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs text-muted-foreground">
+              Stage ID
+            </label>
+            <Input
+              value={(cfg as { stage_id?: string }).stage_id ?? ""}
+              onChange={(e) => onUpdateConfig({ stage_id: e.target.value })}
+              placeholder="Stage UUID"
+              className="bg-muted font-mono text-xs"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs text-muted-foreground">
+              Deal Title (supports {"{{vars.X}}"})
+            </label>
+            <Input
+              value={(cfg as { title?: string }).title ?? ""}
+              onChange={(e) => onUpdateConfig({ title: e.target.value })}
+              placeholder="{{vars.project_name}} — {{vars.bhk}}"
+              className="bg-muted text-xs"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs text-muted-foreground">
+              Value / Budget expression (optional)
+            </label>
+            <Input
+              value={(cfg as { value_expr?: string }).value_expr ?? ""}
+              onChange={(e) => onUpdateConfig({ value_expr: e.target.value })}
+              placeholder="{{vars.budget}}"
+              className="bg-muted text-xs"
+            />
+          </div>
+          <NextNodeRow
+            value={(cfg as { next_node_key?: string }).next_node_key ?? ""}
+            allNodes={allNodes}
+            currentKey={node.node_key}
+            onChange={(v) => onUpdateConfig({ next_node_key: v })}
+            label={t("nextStep")}
+          />
+        </>
+      );
+
+    case "send_location":
+      return (
+        <>
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="mb-1 block text-xs text-muted-foreground">
+                Latitude
+              </label>
+              <Input
+                type="number"
+                step="any"
+                value={String((cfg as { latitude?: number }).latitude ?? 0)}
+                onChange={(e) => onUpdateConfig({ latitude: Number(e.target.value) })}
+                className="bg-muted text-xs"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs text-muted-foreground">
+                Longitude
+              </label>
+              <Input
+                type="number"
+                step="any"
+                value={String((cfg as { longitude?: number }).longitude ?? 0)}
+                onChange={(e) => onUpdateConfig({ longitude: Number(e.target.value) })}
+                className="bg-muted text-xs"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs text-muted-foreground">
+              Place / Project Name (optional)
+            </label>
+            <Input
+              value={(cfg as { name?: string }).name ?? ""}
+              onChange={(e) => onUpdateConfig({ name: e.target.value })}
+              placeholder="{{vars.project_name}} Experience Center"
+              className="bg-muted text-xs"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs text-muted-foreground">
+              Address (optional)
+            </label>
+            <Input
+              value={(cfg as { address?: string }).address ?? ""}
+              onChange={(e) => onUpdateConfig({ address: e.target.value })}
+              placeholder="{{vars.project_location}}"
+              className="bg-muted text-xs"
+            />
+          </div>
+          <NextNodeRow
+            value={(cfg as { next_node_key?: string }).next_node_key ?? ""}
+            allNodes={allNodes}
+            currentKey={node.node_key}
+            onChange={(v) => onUpdateConfig({ next_node_key: v })}
+            label={t("nextStep")}
+          />
+        </>
+      );
+
+    case "send_template":
+      return (
+        <>
+          <div>
+            <label className="mb-1 block text-xs text-muted-foreground">
+              Approved Template Name
+            </label>
+            <Input
+              value={(cfg as { template_name?: string }).template_name ?? ""}
+              onChange={(e) => onUpdateConfig({ template_name: e.target.value })}
+              placeholder="site_visit_confirmation"
+              className="bg-muted font-mono text-xs"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs text-muted-foreground">
+              Language Code
+            </label>
+            <Input
+              value={(cfg as { language?: string }).language ?? "en_US"}
+              onChange={(e) => onUpdateConfig({ language: e.target.value })}
+              placeholder="en_US"
+              className="bg-muted font-mono text-xs"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs text-muted-foreground">
+              Header Media URL (optional, supports {"{{vars.X}}"})
+            </label>
+            <Input
+              value={(cfg as { header_media_url?: string }).header_media_url ?? ""}
+              onChange={(e) => onUpdateConfig({ header_media_url: e.target.value })}
+              placeholder="{{vars.project_brochure_url}}"
+              className="bg-muted text-xs"
+            />
+          </div>
+          <NextNodeRow
+            value={(cfg as { next_node_key?: string }).next_node_key ?? ""}
+            allNodes={allNodes}
+            currentKey={node.node_key}
+            onChange={(v) => onUpdateConfig({ next_node_key: v })}
+            label={t("nextStep")}
+          />
+        </>
+      );
+
     case "handoff":
       return (
-        <TextRow
-          label={t("internalNote")}
-          value={(cfg as { note?: string }).note ?? ""}
-          onChange={(v) => onUpdateConfig({ note: v })}
-          rows={2}
-        />
+        <>
+          <div>
+            <label className="mb-1 block text-xs text-muted-foreground">
+              Agent Assignment
+            </label>
+            <select
+              value={(cfg as { assign_to?: string }).assign_to === "round_robin" ? "round_robin" : ""}
+              onChange={(e) =>
+                onUpdateConfig({ assign_to: e.target.value || undefined })
+              }
+              className="w-full rounded-md border border-border bg-muted px-2 py-1.5 text-xs text-foreground"
+            >
+              <option value="">Unassigned (Pending queue)</option>
+              <option value="round_robin">Round-Robin (Next available agent)</option>
+            </select>
+          </div>
+          <TextRow
+            label={t("internalNote")}
+            value={(cfg as { note?: string }).note ?? ""}
+            onChange={(v) => onUpdateConfig({ note: v })}
+            rows={2}
+          />
+        </>
       );
 
     case "end":

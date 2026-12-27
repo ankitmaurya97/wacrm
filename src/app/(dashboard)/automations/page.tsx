@@ -16,6 +16,13 @@ import {
   Users,
   PhoneCall,
   Loader2,
+  BellOff,
+  CalendarCheck,
+  Moon,
+  UserPlus,
+  Flame,
+  ClipboardCheck,
+  LayoutTemplate,
 } from "lucide-react"
 
 import { createClient } from "@/lib/supabase/client"
@@ -49,6 +56,13 @@ const TEMPLATE_ORDER: TemplateSlug[] = [
   "out_of_office",
   "lead_qualifier",
   "follow_up_reminder",
+  "real_estate_opt_out",
+  "real_estate_site_visit_reminders",
+  "real_estate_brochure_to_flow",
+  "real_estate_after_hours_concierge",
+  "real_estate_portal_lead_welcome",
+  "real_estate_hot_buyer_escalation",
+  "real_estate_booking_doc_checklist",
 ]
 
 const TEMPLATE_ICON: Record<TemplateSlug, typeof Zap> = {
@@ -56,6 +70,13 @@ const TEMPLATE_ICON: Record<TemplateSlug, typeof Zap> = {
   out_of_office: Clock,
   lead_qualifier: Users,
   follow_up_reminder: PhoneCall,
+  real_estate_opt_out: BellOff,
+  real_estate_site_visit_reminders: CalendarCheck,
+  real_estate_brochure_to_flow: FileText,
+  real_estate_after_hours_concierge: Moon,
+  real_estate_portal_lead_welcome: UserPlus,
+  real_estate_hot_buyer_escalation: Flame,
+  real_estate_booking_doc_checklist: ClipboardCheck,
 }
 
 export default function AutomationsPage() {
@@ -67,6 +88,7 @@ export default function AutomationsPage() {
   const [error, setError] = useState<string | null>(null)
   const [pendingDelete, setPendingDelete] = useState<Automation | null>(null)
   const [deleting, setDeleting] = useState(false)
+  const [templatesOverride, setTemplatesOverride] = useState<boolean | null>(null)
 
   async function load() {
     try {
@@ -157,26 +179,35 @@ export default function AutomationsPage() {
     )
   }
 
-  const showTemplates = automations.length < 3
+  const showTemplates = templatesOverride ?? automations.length < 3
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-foreground">{t("title")}</h1>
           <p className="mt-1 text-sm text-muted-foreground">
             {t("subtitle")}
           </p>
         </div>
-        <GatedButton
-          canAct={canCreate}
-          gateReason={tGate("reasons.createAutomations")}
-          onClick={() => router.push("/automations/new")}
-          className="bg-primary text-primary-foreground hover:bg-primary/90"
-        >
-          <Plus className="h-4 w-4" />
-          {t("create")}
-        </GatedButton>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            onClick={() => setTemplatesOverride(!showTemplates)}
+          >
+            <LayoutTemplate className="h-4 w-4" />
+            {t("templatesTitle")}
+          </Button>
+          <GatedButton
+            canAct={canCreate}
+            gateReason={tGate("reasons.createAutomations")}
+            onClick={() => router.push("/automations/new")}
+            className="bg-primary text-primary-foreground hover:bg-primary/90"
+          >
+            <Plus className="h-4 w-4" />
+            {t("create")}
+          </GatedButton>
+        </div>
       </div>
 
       {showTemplates && (
